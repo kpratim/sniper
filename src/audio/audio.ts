@@ -1,21 +1,22 @@
 import type { MapId } from '../maps/layout.ts';
-import { gale, hall, outdoors, sea, type Stereo } from './places.ts';
+import { gale, hall, outdoors, pump, sea, train, type Stereo } from './places.ts';
 
 /** All sound is synthesised. Distant events arrive late, at the speed of sound, and lose their highs on the way. */
 const C = 343;
 /** Samples per second of the ready-made loops. */
 const LOOP_RATE = 24000;
 /** Loudness of the sea and of the sea wind, how much of the open wind reaches the town, how much of the hall is heard in a sound from inside it, and in everything while the camera is in there. */
-export const PLACE = { sea: 0.17, gale: 0.16, town: 0.4, hall: 5.5, inside: 1.6 };
+export const PLACE = { sea: 0.17, gale: 0.16, town: 0.4, hall: 5.5, inside: 1.6, train: 0.5, pump: 0.6, tone: 0.2 };
 export class Audio {
-  /** The loops take a moment to work out, so that happens here, while the map loads. */ private loops: { sea: Stereo; gale: Stereo } | null;
-  constructor(readonly map: MapId = 'desert') { this.loops = map === 'ship' ? { sea: sea(LOOP_RATE), gale: gale(LOOP_RATE) } : null; }
+  /** The loops take a moment to work out, so that happens here, while the map loads. */ private loops: { sea?: Stereo; gale?: Stereo; noise: Stereo } | null; /** The train or the pump, which covers a shot. */ private rumble: GainNode | null = null; private noisy = 0;
+  constructor(readonly map: MapId = 'desert') { this.loops = map === 'ship' ? { sea: sea(LOOP_RATE), gale: gale(LOOP_RATE), noise: pump(LOOP_RATE) } : map === 'warehouse' ? { noise: train(LOOP_RATE) } : null; }
   private ctx: BaseAudioContext | null = null;
   /** Echo of the storage hall, and how much of everything goes through it. */ private room: ConvolverNode | null = null; private inside: GainNode | null = null;
   private sea: GainNode | null = null; private gale: GainNode | null = null; private near = false; private air = 0.14;
   private out!: GainNode; private bus!: GainNode; private echo!: ConvolverNode;
   private noise!: AudioBuffer; private brown!: AudioBuffer;
   private wind: GainNode | null = null; private engine: { g: GainNode; o: OscillatorNode[]; f: BiquadFilterNode } | null = null; private breath: GainNode | null = null;
+  /** Low tone under dangerous moments. */ private low: { g: GainNode; beat: OscillatorNode; f: BiquadFilterNode } | null = null; private tense = 0;
   volume = 0.8;
   private paused = false;
 
@@ -33,17 +34,28 @@ export class Audio {
     for (let i = 0; i < len; i++) { n[i] = Math.random() * 2 - 1; q = (q + 0.02 * n[i]) / 1.02; b[i] = q * 3.4; }
     this.echo = c.createConvolver(); this.echo.buffer = this.buffer(outdoors(this.map, c.sampleRate)); const eg = c.createGain(); eg.gain.value = 0.8; this.echo.connect(eg).connect(this.out);
     this.wind = this.loop(this.brown, 420, 0.13);
-    if (this.loops) { this.sea = this.surround(this.loops.sea); this.gale = this.surround(this.loops.gale); this.loops = null; }
+    if (this.loops) { const { sea, gale, noise } = this.loops; if (sea && gale) { this.sea = this.surround(sea); this.gale = this.surround(gale); } this.rumble = this.surround(noise); this.loops = null; }
     if (this.map === 'warehouse') { this.room = c.createConvolver(); this.room.buffer = this.buffer(hall(c.sampleRate)); this.room.connect(this.out); this.inside = c.createGain(); this.inside.gain.value = 0; this.bus.connect(this.inside).connect(this.room); }
     this.setWind(this.air);
     this.breath = this.loop(this.noise, 900, 0, 'bandpass');
     const g = c.createGain(), f = c.createBiquadFilter(); g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 160; f.connect(g).connect(this.bus);
     const o = [41, 62.4, 83].map((hz, i) => { const x = c.createOscillator(); x.type = i ? 'sawtooth' : 'square'; x.frequency.value = hz; const k = c.createGain(); k.gain.value = 0.3 / (i + 1); x.connect(k).connect(f); x.start(); return x; });
-    this.engine = { g, o, f };
+    this.engine = { g, o, f }; this.drone();
   }
   private loop(buf: AudioBuffer, hz: number, gain: number, type: BiquadFilterType = 'lowpass') {
     const c = this.ctx!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = hz; g.gain.value = gain; s.connect(f).connect(g).connect(this.bus); s.start(); return g;
+  }
+  /** Three low notes a hair apart, breathing slowly. */
+  private drone() {
+    const c = this.ctx!, g = c.createGain(), f = c.createBiquadFilter(), swell = c.createGain(), beat = c.createOscillator(), depth = c.createGain(); g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 130; f.Q.value = 0.9;
+    [[55, 'sawtooth', 0.34], [55.4, 'sawtooth', 0.34], [82.1, 'triangle', 0.4], [41.2, 'sine', 0.5]].forEach(([hz, type, k]) => { const o = c.createOscillator(), a = c.createGain(); o.type = type as OscillatorType; o.frequency.value = hz as number; a.gain.value = k as number; o.connect(a).connect(f); o.start(); });
+    swell.gain.value = 0.75; beat.frequency.value = 0.5; depth.gain.value = 0.25; beat.connect(depth).connect(swell.gain); beat.start(); f.connect(swell).connect(g).connect(this.out); this.low = { g, beat, f };
+  }
+  /** 0 to 1. Creeps in, and stops at once. */
+  setTension(k: number) {
+    if (!this.ctx || !this.low || Math.abs(k - this.tense) < 0.01) return; const t = this.ctx.currentTime, slow = k > this.tense ? 1.6 : k ? 0.9 : 0.12; this.tense = k;
+    this.low.g.gain.setTargetAtTime(PLACE.tone * k * k, t, slow); this.low.f.frequency.setTargetAtTime(110 + 190 * k, t, slow); this.low.beat.frequency.setTargetAtTime(0.45 + 1.1 * k, t, slow);
   }
   private buffer(s: Stereo, rate = this.ctx!.sampleRate) { const b = this.ctx!.createBuffer(2, s[0].length, rate); s.forEach((d, ch) => b.copyToChannel(d, ch)); return b; }
   /** Stereo loop that is always there. */
@@ -99,7 +111,9 @@ export class Audio {
   /** Time slows: the desert drops away under a falling low note. */
   slowmo() { this.tone({ dur: 1.5, gain: 0.55, hz: 92, hz2: 30 }); this.burst({ dur: 1.3, gain: 0.5, hz: 520, hz2: 60, brown: true, attack: 0.05 }); }
   hurt() { this.tone({ dur: 0.18, gain: 0.5, hz: 130, hz2: 50 }); this.burst({ dur: 0.12, gain: 0.5, hz: 600 }); }
-  radio() { this.burst({ dur: 0.07, gain: 0.07, hz: 2200, type: 'bandpass', q: 5 }); this.tone({ at: 0.05, dur: 0.06, gain: 0.035, hz: 1180 }); this.burst({ at: 0.1, dur: 0.3, gain: 0.014, hz: 1900, type: 'bandpass', q: 2 }); }
+  /** A click before each line; the Broker's set is lower and dirtier. */
+  radio(broker = false) { if (broker) { this.burst({ dur: 0.12, gain: 0.08, hz: 900, type: 'bandpass', q: 4 }); this.tone({ at: 0.08, dur: 0.14, gain: 0.04, hz: 520, hz2: 470, type: 'square' }); this.burst({ at: 0.14, dur: 0.7, gain: 0.02, hz: 1200, type: 'bandpass', q: 1.4 }); return; } this.burst({ dur: 0.07, gain: 0.07, hz: 2200, type: 'bandpass', q: 5 }); this.tone({ at: 0.05, dur: 0.06, gain: 0.035, hz: 1180 }); this.burst({ at: 0.1, dur: 0.3, gain: 0.014, hz: 1900, type: 'bandpass', q: 2 }); }
+  /** Sun on a scope lens, as a warning that can be heard. */ glint() { this.tone({ dur: 0.5, gain: 0.05, hz: 2350, hz2: 2900, type: 'triangle' }); this.tone({ at: 0.12, dur: 0.6, gain: 0.035, hz: 3500, hz2: 3300 }); }
   confirm() { this.tone({ dur: 0.09, gain: 0.05, hz: 880, type: 'triangle' }); }
   /** strain 0..1 */ setBreath(strain: number, holding: boolean, t: number) { if (this.ctx && this.breath) this.breath.gain.setTargetAtTime(holding ? 0 : (0.004 + 0.05 * strain) * (0.5 + 0.5 * Math.sin(t * (1.7 + strain * 3.4))) ** 2, this.ctx.currentTime, 0.05); }
   setWind(g: number) {
@@ -109,5 +123,7 @@ export class Audio {
   }
   /** The camera is with the people instead of with Wren: in the hall everything echoes, on the ship the sea is closer. */
   setNear(on: boolean) { if (on === this.near) return; this.near = on; this.setWind(this.air); if (this.ctx) this.inside?.gain.setTargetAtTime(on ? PLACE.inside : 0, this.ctx.currentTime, 0.03); }
+  /** How loud the train or the pump is, 0 to 1. */
+  setNoise(level: number) { if (level === this.noisy || !this.ctx || !this.rumble) return; this.noisy = level; this.rumble.gain.setTargetAtTime(level * (this.map === 'ship' ? PLACE.pump : PLACE.train), this.ctx.currentTime, 0.12); }
   setEngines(level: number, revs: number) { if (!this.ctx || !this.engine) return; const t = this.ctx.currentTime; this.engine.g.gain.setTargetAtTime(level, t, 0.3); this.engine.f.frequency.setTargetAtTime(110 + revs * 130, t, 0.3); this.engine.o.forEach((o, i) => o.frequency.setTargetAtTime([41, 62.4, 83][i] * (0.75 + revs * 0.5), t, 0.3)); }
 }

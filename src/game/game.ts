@@ -1,6 +1,6 @@
 import type { Shove } from './ragdoll.ts';
 import { KillCam, pickView, type Stage, type View } from './killcam.ts';
-import { Vector3, type PerspectiveCamera, type Scene } from 'three/webgpu';
+import { Vector3, type Mesh, type PerspectiveCamera, type Scene } from 'three/webgpu';
 import type { Audio } from '../audio/audio.ts';
 import type { Input } from '../core/input.ts';
 import { clamp, lerp } from '../core/math.ts';
@@ -21,11 +21,16 @@ import { segBox } from './hits.ts';
 import { Hostile, type Battlefield, type Part } from './hostile.ts';
 import { HOSTAGES, Halt, Mission, TERRORISTS, type Act, type LoseReason } from './mission.ts';
 import { FIRST, HANDLING, MAG, Player } from './player.ts';
-import type { LineId } from './script.ts';
+import { airtime, line, speaker, type LineId } from './script.ts';
+import { dread } from './story.ts';
 import { blastDamage, bulletHurts } from './harm.ts';
-import { RESCUE, SEARCH_TIME, Threat } from './threat.ts';
+import { NOISE, NOTICE, Notice, noiseAt, sees, swell, untilLoud, type Eyes } from './notice.ts';
+import { CLUE_FROM, readClues } from './clues.ts';
+import { Evidence, HUNT, MARKSMAN, STARE, OFFICER, WORK, searchTime, snipeChance, type Role } from './roles.ts';
+import { LEVELS, type Rules } from './goals.ts';
+import { RESCUE, Threat } from './threat.ts';
 
-export interface Stats { time: number; shots: number; hits: number; heads: number; longest: number; saved: number }
+export interface Stats { time: number; shots: number; hits: number; heads: number; longest: number; saved: number; /** Killed before the alarm. */ quiet: number; /** What became of the ledger or the radio, on a map that has one. */ clue: Evidence['fate']; /** Seconds it took to find the Broker among the crew, 0 if he fell before anyone had to look, null if he is not here. */ search: number | null; /** Times Wren was hit. */ wounds: number; /** Men who had seen something and fell before they could shout. */ stopped: number; /** Shots the marksman fired. */ sniped: number }
 /** `spent`: has already gone through a terrorist, so it can no longer hurt a hostage. */
 interface Bullet { s: Shot; from: Vector3; energy: number; age: number; seen: Set<object>; spent: boolean; /** Metres since the last puff of wake. */ trail: number }
 interface Pending { t: number; run: () => void }
@@ -38,6 +43,10 @@ const CALM = { x: 0, y: 0, z: 0 };
 /** Hostages have no protection, so a blast reaches them from further away. */
 type Place = [seat: [number, number, number], spot: [number, number]];
 /** Hostages under the hauler's canvas, and where on the ridge side each is put once they are down. The first is held as a shield. */
+/** On the desert, the men who matter: which truck and seat. The scout truck brings the spotter, the courier the clerk. */
+const ROLES: Record<string, Role> = { 'scout:0': 'spotter', 'relic:0': 'officer', 'relic:2': 'marksman', 'courier:0': 'clerk' };
+/** Where the clerk may kneel to burn the ledger: in front of his truck, on the ridge side. The first that no bush hides from Wren is used. */
+const FIRES: [number, number][] = [[-4.6, 2.7], [-5.4, 2.6], [-3.8, 3], [-6.2, 2.6], [-4.6, 3.8], [-5.8, 3.8], [-7, 2.8], [-7, 4]];
 const HAULER_BED: Place[] = [[[-1.95, 0.7, 0.36], [4.3, 2.7]], [[-1.95, 0.7, -0.36], [5.9, 2.3]], [[-1.0, 0.7, 0.36], [2.7, 2.9]], [[-1.0, 0.7, -0.36], [-3.7, 2.5]]];
 
 /** Clicks up to this many seconds too early are kept. */
@@ -48,7 +57,15 @@ export class Game {
   readonly fleet: Fleet;
   /** Terrorists, hostages, and both together. */ readonly hostiles: Hostile[] = []; readonly hostages: Hostile[] = []; private people: Hostile[] = [];
   readonly threat = new Threat();
-  stats: Stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0 };
+  /** What the terrorists have noticed before the alarm. Not used on the desert, where the first shot stops the trucks. */ notice = new Notice();
+  stats: Stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0, quiet: 0, clue: null, search: null, wounds: 0, stopped: 0, sniped: 0 };
+  /** Which aids the scope gives, and how well they shoot. */ level: Rules = LEVELS.normal;
+  /** What Wren brought home from earlier missions. */ clues = readClues(null);
+  /** The ledger or the radio, if this map has one, and the thing itself. */ private evidence: Evidence | null = null; private paper: Mesh | null = null;
+  /** Seconds the terrorists stand about because their officer fell. */ private stun = 0;
+  /** Where Wren was when the marksman's scope began to glint. */ private marked = new Vector3(); private trainAt = -1;
+  /** Seconds spent looking for the Broker once nobody else is left, or -1. */ hunt = -1;
+  /** Lines that can wait until nobody is speaking, and how long somebody still is. */ private talk: LineId[] = []; private air = 0; private met = 0; private stare = 0;
   /** 0 to 1: darkens the view when a hostage is lost. */ veil = 0;
   /** Called once with the result after the closing beat. */
   onEnd: (won: boolean, reason: LoseReason | null, stats: Stats) => void = () => {};
@@ -72,12 +89,13 @@ export class Game {
     this.fleet.onExplode = (i, x, y, z, p) => this.truckBlown(i, x, y, z, p);
     let n = 0;
     const board = (t: number, seat: [number, number, number], part: Part) => { const h = new Hostile(kit, part.spot ? this.hostages.length : n++, t, seat, part); (part.spot ? this.hostages : this.hostiles).push(h); return h; };
+    const special = (kind: string, k: number): Part => { const role = ROLES[`${kind}:${k}`]; return role ? { role } : {}; };
     this.fleet.v.forEach((v, t) => {
       const s = TRUCK_SPEC[v.truck.kind], captive = s.crew;
       // The scout's fuel drum is at its tail, so its hostage is kept at the front.
       // The driver sits on the ridge side, where a careful shot can reach him. One rear seat of each crew cab holds a hostage.
-      const crew = s.seats.map((seat, k) => board(t, seat, captive && k === 3 ? { spot: v.truck.kind === 'scout' ? [-4.9, 2.6] : [3.4, 2.5] } : { driver: k === 1 }));
-      s.bed.forEach((seat) => board(t, seat, { gunner: !!s.gun }));
+      const crew = s.seats.map((seat, k) => board(t, seat, captive && k === 3 ? { spot: v.truck.kind === 'scout' ? [-4.9, 2.6] : [3.4, 2.5] } : { driver: k === 1, ...special(v.truck.kind, k) }));
+      s.bed.forEach((seat, k) => board(t, seat, { gunner: !!s.gun, ...special(v.truck.kind, s.seats.length + k) }));
       if (captive) crew[2].hold(crew[3]);
       if (v.truck.kind === 'hauler') crew[0].hold(HAULER_BED.map(([seat, spot], order) => board(t, seat, { spot, order }))[0]);
     });
@@ -88,7 +106,8 @@ export class Game {
     }
     if (this.hostiles.length !== TERRORISTS || this.hostages.length !== HOSTAGES) throw new Error(`built ${this.hostiles.length} terrorists and ${this.hostages.length} hostages`);
     this.people = [...this.hostiles, ...this.hostages];
-    this.bf = { fleet: this.fleet, site, scene, player: new Vector3(), alert: false, located: false, taken: new Set(), fire: (m, d) => this.incoming(m, d), dust: (x, z, s) => fx.kick(x, z, s, 0, 0, 0.3, 1.6) };
+    if (CLUE_FROM[brief.id]) { this.paper = kit.prop(map ? 'radio' : 'book', 0); this.paper.receiveShadow = true; scene.add(this.paper); }
+    this.bf = { stunned: false, headless: false, order: () => this.order(), glint: (h) => this.glint(h), snipe: (m, d) => this.snipe(m, d), evidence: null, fleet: this.fleet, site, scene, player: new Vector3(), alert: false, located: false, taken: new Set(), fire: (m, d) => this.incoming(m, d), dust: (x, z, s) => fx.kick(x, z, s, 0, 0, 0.3, 1.6) };
     this.restart(false);
   }
 
@@ -99,10 +118,10 @@ export class Game {
     this.cine.cancel(); this.ui.cinema(false); this.audio.setNear(false); this.fx.glare = 1;
     this.fx.reset(); this.bullets = []; this.later = []; this.bf.taken.clear(); this.said.clear();
     this.mission = new Mission(); this.halt = new Halt(); this.hostageLost = null; this.veil = 0;
-    this.stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0 };
-    this.stoppedAt = Infinity; this.clock = 0; this.endT = -1; this.ended = false; this.threat.focus = 0.03; this.rolling = this.watching = false;
+    this.stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0, quiet: 0, clue: null, search: null, wounds: 0, stopped: 0, sniped: 0 }; this.notice = new Notice(); this.layEvidence(); this.watched = false; this.watchT = 0;
+    this.stoppedAt = Infinity; this.clock = 0; this.endT = -1; this.ended = false; this.threat.focus = 0.03; this.threat.aim = this.level.aim; this.rolling = this.watching = false;
     this.fleet.reset(onCrest ? SIGHT_X + 4 : undefined);
-    this.bf.alert = this.bf.located = false;
+    this.bf.alert = this.bf.located = this.bf.stunned = this.bf.headless = false; this.stun = 0; this.trainAt = -1; this.fx.glint(null, 0); this.hunt = -1; this.talk = []; this.air = this.met = this.stare = 0; this.audio.setTension(0);
     const begin = this.world.site?.map.start ?? [4, 24]; this.player.reset(onCrest ? FIRST : new Vector3(begin[0], 0, begin[1]), onCrest); this.bf.player.copy(this.player.pos);
     this.people.forEach((h) => { h.reset(this.bf); if (h.mark) h.mark.visible = true; });
     this.post.damage.value = 0; this.post.fade.value = 1;
@@ -112,16 +131,31 @@ export class Game {
   private tally() { this.ui.counter(this.alive, this.hostages.filter((h) => h.alive).length); }
 
   private after(t: number, run: () => void) { this.later.push({ t, run }); }
-  private say(id: LineId, delay = 0) { if (this.said.has(id)) return; this.said.add(id); this.after(delay, () => { this.audio.radio(); this.ui.say(id); }); }
+  private say(id: LineId, delay = 0) { if (this.said.has(id)) return; this.said.add(id); this.after(delay, () => { this.audio.radio(speaker(id).broker); this.ui.say(id); this.air = airtime(line(this.brief.id, id)) + 0.5; }); }
+  /** For lines that tell the story rather than help: each waits until the radio is free and no scope is glinting. */
+  private chat(...ids: LineId[]) { this.talk.push(...ids); }
+  private converse(dt: number) {
+    if ((this.air -= dt) <= 0 && this.talk.length && !this.mission.over && !this.hostiles.some((h) => h.glinting > 0)) { this.air = 0.6; this.say(this.talk.shift()!, 0.3); }
+    // The Broker speaks up some time after they have found Wren, or when most of his men are gone.
+    if (this.met < 0 || this.mission.over || this.hunt >= 0) return; if (this.bf.located) this.met += dt;
+    if (this.met < 5 && this.alive > 4) return; this.met = -1;
+    if (this.brief.id === 'warehouse') this.chat('voice', 'known'); else if (this.holder('broker')) this.chat('taunt');
+  }
 
   private enter(act: Act) {
     if (act === 'convoy') {
       this.say('sight1', 0.2); this.ui.objective(this.brief.goals.convoy!);
-      if (!this.halt.ordered && !this.stats.shots) this.say('sight2', 3.6);
+      if (!this.halt.ordered && !this.stats.shots) {
+        // The ledger from the desert puts what it says first.
+        const known = this.brief.id === 'warehouse' && this.clues.ledger; if (known) this.say('ledger', 3.6);
+        this.say('sight2', known ? 11.4 : 3.6); if (this.site) this.say('watch', known ? 16.4 : 8.4);
+        const aboard = this.brief.id === 'ship'; if (aboard) this.say(this.clues.radio ? 'log' : 'aboard', 12.4);
+        if (!known) this.say('spotter', aboard ? 19 : this.site ? 12.4 : 8.4);
+      }
     }
-    if (act === 'rescue') {
+    if (act === 'rescue' && this.hunt < 0) {
       this.later = this.later.filter((l) => l.t <= 0);
-      this.say('stopped', 0.6); this.say('green', 4); this.say('shield', 11); this.ui.objective(this.brief.goals.rescue!);
+      this.say(this.notice.alarm === 'seen' ? 'spotted' : 'stopped', 0.6); this.say('green', 4); this.say('shield', 11); this.ui.objective(this.brief.goals.rescue!);
       this.after(17, () => this.fleet.cars.some((_, i) => this.warnFuel(i)));
     }
   }
@@ -152,9 +186,98 @@ export class Game {
     h.die(this.scene, this.bf, blown, shove);
     if (h.hostage) { h.mark!.visible = false; if (!this.mission.over) this.hostageLost ??= blown ? 'blast' : 'hostage'; this.tally(); return; }
     this.struck.push({ h, shove });
+    if (this.quiet) this.dropped(h);
+    this.lost(h.role);
     if (drove) this.fleet.cars[h.truck].driverDead = true;
     if (head) this.stats.heads++;
     this.tally(); if (this.alive === 3) this.say('three', 1.2);
+    if (this.alive === 1 && this.hunt < 0 && !this.mission.over && !this.hostageLost && this.holder('broker')) this.search();
+  }
+  /** Thirteen have fallen, and the last one looks like the crew. Nobody shoots any more, and everything goes quiet. */
+  private search() {
+    this.hunt = 0; this.later = []; this.talk = []; this.notice.witnesses.clear(); this.holder('broker')!.mingle(this.bf);
+    (['last1', 'last2', 'last3', 'last4', 'last5'] as LineId[]).forEach((id, i) => this.say(id, HUNT[i])); this.after(HUNT[0], () => this.ui.objective('One terrorist is left. Find him.'));
+  }
+
+  private holder(r: Role) { return this.hostiles.find((h) => h.role === r && h.alive) ?? null; }
+  /** One of the men who matter has fallen. */
+  private lost(role: Role | null) {
+    if (!role || this.mission.over) return; const early = !this.bf.alert;
+    if (role === 'spotter' && !this.bf.located) this.say('spotterDown', early ? 3.4 : 0.8);
+    if (role === 'officer') { this.bf.headless = early; if (!early) { this.stun = OFFICER.freeze; this.bf.stunned = true; this.say('officerDown', 0.6); } }
+    if (role === 'broker') { this.stats.search = Math.max(0, this.hunt); if (this.hunt < 0 && this.alive > 0) this.say('early', early ? 3.4 : 0.8); return; }
+    if (role === 'marksman') { this.fx.glint(null, 0); if (this.said.has('glint')) this.say('marksmanDown', 0.6); }
+    if (role === 'clerk' && this.evidence?.clerkFell()) { this.bf.evidence!.open = false; this.say(this.site ? 'radioSaved' : 'bookSaved', early ? 3.4 : 0.8); }
+  }
+  /** Puts the ledger or the radio back as it was. */
+  private layEvidence() {
+    const m = this.paper; this.evidence = null; this.bf.evidence = null; if (!m) return; const c = this.site?.map.clue, burns = !c;
+    this.evidence = new Evidence(); this.bf.evidence = { open: true, burns, place: (t) => this.fireplace(t), work: (h, dt, blow) => this.destroy(h, dt, blow) };
+    m.visible = !burns; m.rotation.set(0, 0, 0); m.scale.setScalar(1); if (c) { m.position.set(c.x, c.y, c.z); m.rotation.y = -0.12; }
+  }
+  private fireplace(truck: number) {
+    const eye = this.player.pos.clone(); eye.y += 0.4; const all = FIRES.map(([dx, dz]) => { const at = this.fleet.beside(truck, dx, dz, new Vector3()); return { at, gap: this.world.scatter.gap(eye, at.clone().setY(at.y + 0.75)) }; });
+    return (all.find((o) => o.gap > 0.45) ?? all.sort((a, b) => b.gap - a.gap)[0]).at;
+  }
+  /** The clerk at work: a page into the fire, or a blow on the radio. */
+  private destroy(h: Hostile, dt: number, blow: boolean) {
+    const e = this.evidence!, m = this.paper!, s = Math.sin(h.facing), c = Math.cos(h.facing), site = this.site; if (this.mission.over) return;
+    if (!e.begun) { this.say(site ? 'smashing' : 'burning', 0.4); if (!site) { m.visible = true; m.position.set(h.pos.x + s * 0.5 + c * 0.42, 0, h.pos.z + c * 0.5 - s * 0.42); m.position.y = heightAt(m.position.x, m.position.z) + 0.01; m.rotation.y = h.facing + Math.PI - 0.3; } }
+    const gone = e.work(dt);
+    if (!site) this.fx.ember(dt, h.pos.x + s * 0.62, h.pos.y + 0.03, h.pos.z + c * 0.62);
+    else if (blow) { const p = new Vector3(m.position.x, m.position.y + 0.28, m.position.z); this.fx.sparks.burst(p, _d.set(0, -1, 0.1).normalize(), 9); this.fx.chips(p); this.audio.impact(p.distanceTo(this.player.pos), 'metal', this.pan(p.x, p.z)); m.rotation.z = R(-0.06, 0.06); m.scale.y = 1 - 0.25 * (1 - e.left / WORK); }
+    if (gone) { this.bf.evidence!.open = false; this.say(site ? 'radioLost' : 'bookLost', 0.8); if (site) { m.rotation.z = 0.16; m.scale.y = 0.62; } else m.visible = false; }
+  }
+  /** The officer sends every man in cover somewhere else. */
+  private order() { this.say('officer', 0.4); for (const h of this.hostiles) h.relocate(this.bf); }
+  private glint(_h: Hostile) { this.marked.copy(this.player.pos); this.audio.glint(); if (this.said.has('glint')) { this.said.delete('again'); this.say('again'); } else this.say('glint'); }
+  /** The marksman's one shot. Moving is what saves Wren. */
+  private snipe(muzzle: Vector3, dir: Vector3) {
+    const p = this.player; if (this.mission.over || p.dead) return; this.stats.sniped++;
+    const d = muzzle.distanceTo(p.pos), hit = Math.random() < this.level.aim * snipeChance(p.pos.distanceTo(this.marked)), a = R(0, 6.283), r = hit ? 0.15 : R(0.7, 1.8), to = new Vector3(p.pos.x + Math.cos(a) * r, 0, p.pos.z + Math.sin(a) * r); to.y = heightAt(to.x, to.z) + (hit ? 0.5 : 0.05);
+    this.fx.muzzle(muzzle, dir, true); this.fx.tracer(muzzle, to, 850);
+    this.after(d / 850, () => { this.audio.incoming(r, d, this.pan(to.x, to.z)); if (hit) { p.shake = Math.max(p.shake, 0.5); this.wound(MARKSMAN.damage * this.level.harm); } else this.fx.impact(to, this.world.site?.hard(to.x, to.z) ?? 'sand', dir, 1.1); });
+  }
+  /** Each frame: how long they stay without orders, the glint, and the call before each train. */
+  private stir(dt: number) {
+    if (this.stun > 0 && (this.stun -= dt) <= 0) this.bf.stunned = false;
+    const m = this.holder('marksman'); if (m && m.glinting > 0 && this.bf.located) this.fx.glint(m.lens(_a), 1 - 0.6 * (m.glinting / MARKSMAN.glint)); else this.fx.glint(null, 0);
+    if (!this.quiet || !this.watching || this.brief.id !== 'warehouse' || !this.clues.ledger) return;
+    // The ledger holds the timetable: Oda calls every train but the first a few seconds ahead.
+    const s = untilLoud(this.notice.time), n = Math.floor((this.notice.time + s - NOISE.first + 0.5) / (NOISE.loud + NOISE.quiet)); if (n > 0 && s > 0 && s < 5 && n !== this.trainAt) { this.trainAt = n; this.said.delete('train'); this.say('train'); }
+  }
+
+  /** They know where Wren is. */ get located() { return this.bf.located; }
+
+  /** Before the alarm, on a map where Wren can kill quietly. */
+  get quiet() { return !!this.site && !this.notice.alarm && !this.mission.over; }
+  private eyes = (): Eyes[] => this.hostiles.filter((h) => h.calm).map((h) => { const v = h.head(new Vector3()); return { id: h.index, x: v.x, y: v.y, z: v.z, yaw: h.facing }; });
+  private bodies = () => this.hostiles.filter((h) => h.down).map((h) => { const v = h.middle(new Vector3()); v.y += 0.25; return v; });
+  private clear = (a: Shot['pos'], b: Shot['pos']) => this.site!.clear(a, b);
+  private saw(ids: number[]) { for (const i of ids) this.hostiles[i].notice(this.notice.witnesses.get(i)!.at); if (ids.length) this.say('seen', 0.1); }
+  private dropped(h: Hostile) {
+    this.stats.quiet++; if (this.notice.witnesses.has(h.index)) this.stats.stopped++; const ids = this.notice.fell(h.index, h.chest(new Vector3()), this.eyes(), this.clear); this.saw(ids);
+    if (!this.notice.witnesses.size) this.say('unheard', 0.9);
+  }
+  /** Who would see it if this man fell now. */
+  watchers(h: Hostile): number[] { const at = h.chest(new Vector3()); return this.eyes().filter((o) => o.id !== h.index && sees(o, at, NOTICE.fall, this.clear)).map((o) => o.id); }
+  /** Whether another man would see it if the man in the crosshair fell. */ watched = false; private watchT = 0;
+  private lookOut(dt: number) {
+    if ((this.watchT -= dt) > 0) return; this.watchT = 0.1; this.watched = false; const p = this.player; if (!this.quiet || !p.scoped) return;
+    const e = p.eye(new Vector3()), c = new Vector3(); let best: Hostile | null = null, top = 0.9;
+    for (const h of this.hostiles) { if (!h.calm) continue; h.chest(c); const d = Math.hypot(c.x - e.x, c.z - e.z), off = Math.hypot(Math.atan2(-(c.x - e.x), -(c.z - e.z)) - p.aim.yaw, Math.atan2(c.y + 0.1 - e.y, d) - p.aim.pitch) * d; if (off < top) { top = off; best = h; } }
+    this.watched = !!best && this.watchers(best).length > 0;
+  }
+  /** During the search: the Broker feels the scope on him. Aiming elsewhere for a while calms him again. */
+  private faceOff(dt: number) {
+    const b = this.holder('broker'), p = this.player; if (this.hunt < 0 || !b?.mingled) return;
+    const e = p.eye(new Vector3()), c = b.chest(new Vector3()), d = Math.hypot(c.x - e.x, c.z - e.z), off = Math.hypot(Math.atan2(-(c.x - e.x), -(c.z - e.z)) - p.aim.yaw, Math.atan2(c.y - e.y, d) - p.aim.pitch) * d;
+    this.stare = clamp(this.stare + (p.scoped && off < STARE.near ? dt : -dt * 0.5), 0, STARE.time * 2); b.drawn = this.stare > (b.drawn ? 0 : STARE.time);
+  }
+  /** What the scope shows about it: the noise, and every man about to shout. */
+  private signs(cam: PerspectiveCamera) {
+    const on = this.quiet && this.watching && this.player.scoped && this.hunt < 0, marks = on ? [...this.notice.witnesses].map(([i, w]) => { const v = this.hostiles[i].head(new Vector3()); v.y += 0.35; v.project(cam); return { x: v.x, y: v.y, left: w.left / NOTICE.shout }; }) : [];
+    this.ui.signs(on ? noiseAt(this.notice.time) : null, on && this.level.eye && this.watched, marks);
   }
 
   private reload() { this.player.reload(); this.audio.reload(HANDLING.reload); }
@@ -175,7 +298,7 @@ export class Game {
     const dir = new Vector3(-Math.sin(yaw) * Math.cos(e), Math.sin(e), -Math.cos(yaw) * Math.cos(e));
     eye.y -= SIGHT_HEIGHT;
     this.bullets.push({ s: { pos: { x: eye.x, y: eye.y, z: eye.z }, vel: { x: dir.x * MUZZLE_SPEED, y: dir.y * MUZZLE_SPEED, z: dir.z * MUZZLE_SPEED }, t: 0 }, from: eye.clone(), energy: 1, age: 0, seen: new Set(), spent: false, trail: 0 });
-    p.fired(); this.stats.shots++; this.threat.shotFired(); this.audio.rifle(); this.audio.bolt(HANDLING.bolt);
+    p.fired(); this.stats.shots++; this.threat.shotFired(); if (this.quiet) this.notice.shot(); this.audio.rifle(); this.audio.bolt(HANDLING.bolt);
     this.fx.muzzle(_a.copy(eye).addScaledVector(dir, 1.6), dir, true); for (let i = 0; i < 5; i++) this.fx.kick(p.pos.x + dir.x * (1.5 + i * 0.3), p.pos.z + dir.z * (1.5 + i * 0.3), 0.3, R(-2, 2), dir.z * 2, 0.35, 2);
     return true;
   }
@@ -204,6 +327,7 @@ export class Game {
           const size = r.zone === 'head' ? 1.25 : r.zone === 'torso' ? 1 : 0.6; h.wound(v, dir, 0.1 * AMOUNT * size); this.fx.blood.strike(v, dir, size);
           const dead = h.damage(d); this.ui.hit(dead); this.fx.blood.bleed(h, dead, size); this.audio.confirm();
           if (dead) { this.stats.longest = Math.max(this.stats.longest, dist(v)); this.kill(h, false, r.zone === 'head', shove); }
+          else if (this.quiet && h.calm) { this.notice.hurt(h.index, v); h.notice(this.player.pos); }
         } });
       }
       this.fleet.v.forEach((v, i) => { for (const z of this.fleet.test(i, p, q)) {
@@ -217,7 +341,7 @@ export class Game {
       } });
       const site = this.world.site, wall = site?.strike(p, q);
       if (wall) hits.push({ t: wall.t, go: () => {
-        b.energy = 0; const w = at(wall.t), hard = wall.block.hard; this.fx.impact(w, hard, dir); this.audio.impact(dist(w), hard); this.scare(w);
+        b.energy = 0; const w = at(wall.t), hard = wall.block.hard; this.fx.impact(w, hard, dir); this.audio.impact(dist(w), hard); this.scare(w, b.spent);
         if (hard === 'metal') this.fx.holes.mark(this.world.root, w, new Vector3(wall.n.x, wall.n.y, wall.n.z));
       } });
       const rz = roadZ(RUIN_X) - 15, t = site ? -1 : segBox(p, q, [RUIN_X - 13, -5, rz - 4.8], [RUIN_X + 8, heightAt(RUIN_X, rz) + 2.6, rz + 5]); if (t >= 0) hits.push({ t, go: () => { b.energy = 0; this.fx.impact(at(t), 'rock', dir); } });
@@ -227,13 +351,14 @@ export class Game {
     if (b.energy <= 0.02) return false;
     if (q.y < heightAt(q.x, q.z)) {
       let lo = 0, hi = 1; for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2, v = at(m); if (v.y < heightAt(v.x, v.z)) hi = m; else lo = m; }
-      const v = at(hi), kind = this.world.site?.hard(v.x, v.z) ?? 'sand'; this.fx.impact(v, kind, dir, 1.25); this.audio.impact(dist(v), kind, 0); this.scare(v);
+      const v = at(hi), kind = this.world.site?.hard(v.x, v.z) ?? 'sand'; this.fx.impact(v, kind, dir, 1.25); this.audio.impact(dist(v), kind, 0); this.scare(v, b.spent);
       return false;
     }
     return true;
   }
 
-  private scare(p: Vector3) { for (const h of this.hostages) h.shotNear(p.x, p.z); }
+  /** A bullet has landed. One that went through a man first upsets nobody: they notice him. */
+  private scare(p: Vector3, spent = true) { for (const h of this.people) h.shotNear(p.x, p.z); if (!spent && this.quiet) this.saw(this.notice.missed(p, this.eyes())); }
 
   /** A terrorist has fired toward Wren: outcome is decided by the threat model, then shown. */
   private incoming(muzzle: Vector3, dir: Vector3) {
@@ -245,11 +370,11 @@ export class Game {
     if (Math.random() < 0.3) this.fx.tracer(muzzle, to);
     this.after(d / 760, () => {
       this.audio.incoming(r, d, this.pan(to.x, to.z));
-      if (hit) this.wound(RESCUE.damage); else this.fx.impact(to, this.world.site?.hard(to.x, to.z) ?? 'sand', dir, 0.8);
+      if (hit) this.wound(RESCUE.damage * this.level.harm); else this.fx.impact(to, this.world.site?.hard(to.x, to.z) ?? 'sand', dir, 0.8);
     });
   }
   wound(d: number) {
-    if (d <= 0 || this.mission.over) return;
+    if (d <= 0 || this.mission.over) return; this.stats.wounds++;
     this.audio.hurt(); this.post.damage.value = Math.min(1, (this.post.damage.value as number) + 0.55);
     if (this.player.hurt(d)) this.audio.thud();
   }
@@ -276,12 +401,13 @@ export class Game {
     // Without trucks, the mission is on as soon as Wren looks over the edge, and the first shot is the alarm.
     const site = this.world.site; if (site && !this.watching) this.watching = this.stats.shots > 0 || (p.pos.z < -2 && (p.prone || p.scoped));
     const inSight = site ? this.watching : this.fleet.lead < SIGHT_X;
-    if (!m.over) this.halt.update(dt, this.stats.shots, inSight);
+    if (this.quiet && this.watching) this.saw(this.notice.update(dt, this.bodies, this.eyes, this.clear)); else if (site && this.watching) this.notice.time += dt;
+    if (!m.over) this.halt.update(dt, site ? +!!this.notice.alarm : this.stats.shots, inSight);
     this.fleet.update(this.rolling ? dt : 0, this.halt.ordered, cam, pixelScale);
     const stopped = site ? this.halt.ordered : allStopped(this.fleet.cars); if (stopped && this.stoppedAt === Infinity) this.stoppedAt = this.clock;
-    const found = this.clock - this.stoppedAt > SEARCH_TIME;
-    if (found && !this.bf.located) this.say('found', 0.5);
-    this.bf.alert = this.halt.ordered; this.bf.located = found && !m.over && !p.dead;
+    const found = this.clock - this.stoppedAt > searchTime(!!this.holder('spotter')) || this.bf.located;
+    if (found && !this.bf.located && this.hunt < 0) this.say('found', 0.5);
+    this.bf.alert = this.halt.ordered; this.bf.located = found && !m.over && !p.dead; this.stir(dt); this.converse(dt); if (this.hunt >= 0 && !m.over && this.alive) this.hunt += dt;
     this.threat.update(dt, this.bf.located ? m.act : 'convoy', p.speed);
     const n = Math.max(1, Math.round(dt * 240)); this.bullets = this.bullets.filter((b) => { for (let i = 0; i < n; i++) if (!this.stepBullet(b, dt / n)) return false; return true; });
     for (const h of this.people) h.update(dt, this.bf, cam, pixelScale);
@@ -290,10 +416,10 @@ export class Game {
       let closing = false;
       for (const e of m.update(dt, { alive: this.alive, convoyInSight: inSight || stopped, stopped, truckEscaped: escaped(this.fleet.cars, STOP_LINE_X), playerDead: p.dead, hostageLost: this.hostageLost })) {
         if (e.type === 'act') { this.enter(e.act); continue; }
-        this.endT = 0; this.stats.time = m.time; this.stats.saved = this.hostages.filter((h) => h.alive).length; this.ui.objective('');
+        this.endT = 0; this.stats.time = m.time; this.stats.saved = this.hostages.filter((h) => h.alive).length; this.stats.clue = this.evidence?.fate ?? null; this.ui.objective('');
         if (e.type === 'lost') { this.say(e.reason, 1.2); continue; }
-        closing = true; this.later = [];
-        this.after(1, () => this.hostages.forEach((h) => h.release())); this.after(1.4, () => this.ui.banner(this.brief.finish)); this.say('end', 3.4);
+        closing = true; this.later = []; this.talk = [];
+        this.after(1, () => this.hostages.forEach((h) => h.release())); this.after(1.4, () => this.ui.banner(this.brief.finish)); this.say(this.hunt > 0 ? 'endFound' : 'end', 3.4);
       }
       if (!site && m.act === 'convoy' && !this.halt.ordered && this.fleet.lead < -30) this.say('nearRuin');
       this.stats.time = m.time;
@@ -308,6 +434,8 @@ export class Game {
     if (!p.scoped && p.fly <= 0) this.post.fade.value = Math.max(0, (this.post.fade.value as number) - dt * 0.9);
     this.audio.setBreath(p.strain + (p.scoped ? 0.15 : 0), p.holding, this.clock); this.audio.setWind(p.scoped ? 0.09 : 0.14 + p.speed * 0.008);
     const lead = this.fleet.cars.filter((c) => c.speed > 0.5); this.audio.setEngines(lead.length ? 0.02 + 0.012 * lead.length : 0, clamp((lead[0]?.speed ?? 0) / 8));
+    if (site) { this.lookOut(dt); this.faceOff(dt); this.signs(cam); this.audio.setNoise(this.watching && this.hunt < 0 ? swell(this.notice.time) : 0); }
+    this.audio.setTension(dread({ over: m.over, hunt: this.hunt >= 0, watching: site ? this.watching : inSight, witness: this.notice.witnesses.size > 0, alert: this.bf.alert, located: this.bf.located, focus: this.threat.focus, health: p.health, glint: this.hostiles.some((h) => h.glinting > 0) }));
     this.ui.weapon(p.mag, p.reloading > 0, p.scoped ? p.breath : null);
   }
   private rolling = false; private watching = false;
@@ -332,7 +460,7 @@ export class Game {
     }
     const h = hit?.h, t = this.fleet.v[truck]?.truck.position ?? focus, rides = !h || !h.falling || h.isGunner;
     this.cine.start({ view, length: 4, blast: !h || (h.falling && blast), star: h ?? null, ride: rides && this.fleet.cars[truck]?.speed > 0.5, follow: (o) => (h ? (h.falling ? h.middle(o) : h.head(o)) : o.copy(t).setY(t.y + 1.3)) });
-    this.fx.glare = 0.12; this.ui.cinema(true); this.audio.setNear(true); this.audio.slowmo(); this.audio.setBreath(0, true, 0);
+    this.fx.glint(null, 0); this.fx.glare = 0.12; this.ui.cinema(true); this.audio.setNear(true); this.audio.slowmo(); this.audio.setBreath(0, true, 0);
   }
   /** One real-time step of the kill camera, in place of `update`. Returns how far the effects should advance. */
   updateCine(dt: number, input: Input | null, cam: PerspectiveCamera, pixelScale: number): number {

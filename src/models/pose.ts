@@ -175,6 +175,20 @@ export function boundPose(p: Pose, t: number, seed: number): Pose {
   sitPose(p, t, false, seed); p.hold[0] = p.hold[1] = 0; p.headQ.copy(rot(0.3 * Math.sin(t * 0.4 + seed * 2), 0.28));
   for (const i of [0, 1]) { const s = i ? -1 : 1; p.free[i].set(0.045 * s, 0.36, 0.3); p.freeQ[i].copy(handQuat(i, V(-0.2 * s, -0.25, 1), V(0, 1, 0.2))); } return p;
 }
+/** The Broker among the crew: at ease, hands behind the back. */
+export function easePose(p: Pose, t: number): Pose {
+  idlePose(p, t); p.hold[0] = p.hold[1] = 0; p.chestQ.copy(rot(0.05 * Math.sin(t * 0.4), -0.04)); p.headQ.copy(rot(0.25 * Math.sin(t * 0.31), 0));
+  for (const i of [0, 1]) { const s = i ? -1 : 1; p.free[i].set(0.05 * s, 0.97, -0.2); p.freeQ[i].copy(handQuat(i, V(-0.8 * s, -0.5, 0), V(0, 0, -1))); p.elbow[i].set(0.9 * s, -0.2, -0.6); }
+  return p;
+}
+const _t = new Quaternion();
+/** Pistol in the back of the belt, where nobody in front can see it. Call after the pose is set. */
+export function tuck(p: Pose): Pose { p.gun.set(-0.05, 0.13, -0.195).applyQuaternion(p.hipsQ).add(p.hips); p.gunQ.copy(p.hipsQ).multiply(_t.setFromUnitVectors(Z, V(0.35, -1, 0.12).normalize())); return p; }
+/** The Broker has noticed the scope on him: still on his knees, one hand up, the pistol in the other beside the hip. */
+export function drawPose(p: Pose, t: number): Pose {
+  kneelPose(p, t); p.hipsQ.copy(rot(-0.12, 0.05)); p.chestQ.copy(rot(-0.16, 0.12)); p.headQ.copy(rot(0.04, 0.02));
+  p.hold[1] = 1; p.gun.set(-0.33, 0.66, 0.12); p.gunQ.setFromUnitVectors(Z, V(0.05, -0.35, 0.95).normalize()); p.elbow[1].set(-0.7, -0.2, -1); return p;
+}
 /** Freed: on their feet, some of them waving toward the ridge. */
 export function freedPose(p: Pose, t: number, wave: boolean): Pose {
   idlePose(p, t); p.hold[0] = p.hold[1] = 0; p.chestQ.copy(rot(0, 0.02)); p.headQ.copy(rot(0.06 * Math.sin(t * 0.5), -0.06));
@@ -186,6 +200,51 @@ export function freedPose(p: Pose, t: number, wave: boolean): Pose {
 export function shieldPose(p: Pose, side: number, ahead: number, t: number, kick: number): Pose {
   aimPose(p, 0.066, 0.06, t, kick); p.hipsQ.copy(rot(-0.1, 0.04)); p.chestQ.copy(rot(-0.12, 0.05)); p.headQ.copy(rot(0, 0.04, -0.06)); p.gun.x -= 0.05;
   p.hold[0] = 0; p.free[0].set(side - 0.17, 1.4, ahead - 0.1); p.freeQ[0].copy(handQuat(0, V(0.5, -0.1, 1), V(-0.6, 0.7, 0.3))); p.elbow[0].set(0.7, -0.8, -0.3); return p;
+}
+
+/** Slings the weapon across the back, for a man with his hands full. Call last. */
+export function sling(p: Pose): Pose {
+  p.hold[0] = p.hold[1] = 0; p.gun.set(-0.1, 0.13, -0.19).applyQuaternion(p.chestQ).add(p.hips);
+  p.gunQ.copy(basisQuat(V(0.42, 0.9, 0.02).applyQuaternion(p.chestQ), V(0, 0, -1).applyQuaternion(p.chestQ))); return p;
+}
+/** Eyes on something far off through binoculars. */
+export function glassPose(p: Pose, pitch: number, t: number): Pose {
+  idlePose(p, t); p.hipsQ.copy(rot(0, 0.02)); p.chestQ.copy(rot(0, 0.03 - pitch * 0.3 + 0.008 * Math.sin(t * 1.7))); p.headQ.copy(rot(0, 0.03 - pitch));
+  for (const i of [0, 1]) { const s = i ? -1 : 1; p.free[i].set(0.105 * s, p.hips.y + 0.6, 0.1); p.freeQ[i].copy(handQuat(i, V(-0.42 * s, 0.75, 0.5), V(-0.35 * s, 0.35, -0.85))); p.elbow[i].set(0.75 * s, -0.9, 0.15); }
+  return sling(p);
+}
+/** Lets the left arm hang: the pistol needs only one hand. `side`: how far out it hangs. */
+export function pistolPose(p: Pose, side = 0.27): Pose {
+  p.hold[0] = 0; p.free[0].set(side, p.hips.y - 0.1, 0.06); p.freeQ[0].copy(handQuat(0, V(0.05, -1, 0.15), V(0, 0, 1))); p.elbow[0].set(0.6, 0, -1); return p;
+}
+/** Pistol arm out straight. */
+export function pistolAim(p: Pose, pitch: number, crouch: number, t: number, kick = 0): Pose {
+  aimPose(p, pitch, crouch, t); p.gun.set(-0.13, p.hips.y + 0.54 + Math.sin(pitch) * 0.5 + kick * 0.03, 0.55 - kick * 0.05); p.elbow[1].set(-0.7, -0.8, 0); return pistolPose(p, 0.25);
+}
+/** Officer giving orders: the left arm points and beckons, the pistol hangs in the other hand. */
+export function orderPose(p: Pose, t: number): Pose {
+  idlePose(p, t); const beat = Math.sin(t * 5.2), way = 0.3 * Math.sin(t * 0.9);
+  p.hipsQ.copy(rot(0.05, 0.02)); p.chestQ.copy(rot(0.18 + way * 0.4, 0.02)); p.headQ.copy(rot(0.3 + way, 0.02));
+  p.gun.set(-0.27, 0.93, 0.12); p.gunQ.setFromUnitVectors(Z, V(-0.1, -0.85, 0.5).normalize()); p.elbow[1].set(-0.7, -0.3, -1); p.hold[1] = 1;
+  p.hold[0] = 0; p.free[0].set(0.56 + way * 0.2, 1.5 + 0.07 * beat, 0.34 - way * 0.2); p.freeQ[0].copy(handQuat(0, V(0.85 + way * 0.4, 0.12 + 0.25 * beat, 0.5), V(0, 1, 0))); p.elbow[0].set(0.6, -1, -0.2); return p;
+}
+/** Kneeling over a small fire and feeding it pages. */
+export function burnPose(p: Pose, t: number): Pose {
+  p.hips.set(0, 0.42, -0.08); p.hipsQ.copy(rot(0, 0.2)); p.chestQ.copy(rot(0.08 * Math.sin(t * 0.9), 0.42 + 0.03 * Math.sin(t * 2.1))); p.headQ.copy(rot(0.1 * Math.sin(t * 0.7), 0.62));
+  for (const i of [0, 1]) { const s = i ? -1 : 1; p.ankle[i].set(0.13 * s, 0.1, -0.44); p.footQ[i].copy(rot(-0.1 * s, 1.25)); p.knee[i].set(0.14 * s, -0.7, 1); }
+  const k = Math.max(0, Math.sin(t * 2.4)); p.elbow[0].set(0.8, -0.5, -0.4); p.elbow[1].set(-0.8, -0.5, -0.4);
+  p.free[0].set(0.17, 0.5, 0.36); p.free[1].set(-0.12 + 0.2 * (1 - k), 0.42 + 0.13 * Math.sin(k * Math.PI), 0.38 + 0.06 * k);
+  for (const i of [0, 1]) p.freeQ[i].copy(handQuat(i, V(i ? 0.3 : -0.3, -0.55, 0.8), V(0, 0.6, 0.8)));
+  return sling(p);
+}
+/** Seconds between two blows with the rifle butt, and when in that time it lands. */
+export const BLOW = { every: 1.5, lands: 0.62 };
+/** Standing and beating something on a crate, a little to the left, with the butt of the rifle. */
+export function smashPose(p: Pose, t: number): Pose {
+  const u = (t % BLOW.every) / BLOW.every, fall = 0.12, k = u < BLOW.lands - fall ? smoothstep(0, 0.45, u) : u < BLOW.lands ? (BLOW.lands - u) / fall : 0;
+  idlePose(p, 0); p.hips.set(0, 0.93, 0.02 - 0.05 * k); p.hipsQ.copy(rot(0.1, 0.04)); p.chestQ.copy(rot(0.2, lerp(0.34, -0.06, k))); p.headQ.copy(rot(0.3, 0.3));
+  p.gun.set(lerp(0.2, 0.02, k), lerp(1.53, 1.6, k), lerp(0.45, 0.33, k)); p.gunQ.copy(basisQuat(V(-0.12, lerp(0.5, 0.85, k), lerp(-0.85, -0.5, k)), V(1, 0, 0)));
+  p.elbow[0].set(0.8, -0.4, 0.1); p.elbow[1].set(-0.9, -0.4, 0); p.hold[0] = p.hold[1] = 1; return p;
 }
 
 /** Limp end states. variant picks how the body lands. */

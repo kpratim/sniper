@@ -2,6 +2,8 @@ import { Group, Mesh, MeshBasicNodeMaterial, Scene, Vector3, type BufferGeometry
 import type { Assets } from '../core/assets.ts';
 import { clothMaterial, ghillieMaterial, lensMaterial, weaponMaterial } from '../materials/clothMaterial.ts';
 import { loadScans } from '../materials/scans.ts';
+import type { Role } from '../game/roles.ts';
+import { BONE, BONES } from './skeleton.ts';
 import { Rig, type GripSpec } from './rig.ts';
 
 export const RIFLE_GRIP: GripSpec = { right: new Vector3(0, -0.045, -0.012), left: new Vector3(0, 0.022, 0.24) };
@@ -17,7 +19,7 @@ export class PeopleKit {
   private wren!: { body: BufferGeometry[]; strips: BufferGeometry };
   private guns!: Map<string, { lods: BufferGeometry[] }>;
   private weaponMat!: Material;
-  private fighterMats: [Material, Material][] = []; private hostageMats: [Material, Material][] = []; private markMat = new MeshBasicNodeMaterial({ color: 0xffffff });
+  private fighterMats: [Material, Material][] = []; private hostageMats: [Material, Material][] = []; private brokerMat!: [Material, Material]; private markMat = new MeshBasicNodeMaterial({ color: 0xffffff });
 
   private twill!: Texture;
 
@@ -31,7 +33,7 @@ export class PeopleKit {
     this.hostages = [ha, hb].map((m) => m.get('body')!.lods);
     this.weaponMat = weaponMaterial(this.noise, paint);
     const dye = (wounds: boolean) => (t: number[]): [Material, Material] => [clothMaterial(this.noise, { hero: true, twill, wounds, tint: new Vector3(...t) }), clothMaterial(this.noise, { wounds, tint: new Vector3(...t) })];
-    this.fighterMats = [[1, 1, 1], [0.8, 0.86, 0.95], [1.2, 1.08, 0.9]].map(dye(true)); this.hostageMats = [[1, 1, 1], [1.12, 0.98, 0.8], [0.82, 0.95, 0.9]].map(dye(false));
+    this.fighterMats = [[1, 1, 1], [0.8, 0.86, 0.95], [1.2, 1.08, 0.9]].map(dye(true)); this.hostageMats = [[1, 1, 1], [1.12, 0.98, 0.8], [0.82, 0.95, 0.9]].map(dye(false)); this.brokerMat = dye(true)([1.12, 0.98, 0.8]);
   }
 
   makeWren() {
@@ -45,12 +47,25 @@ export class PeopleKit {
     return { rig, gun, strips };
   }
 
-  makeFighter(i: number) {
-    const rig = new Rig(this.fighters[i % this.fighters.length], this.fighterMats[(i * 7 + (i >> 2)) % 3], AK_GRIP);
-    const gun = new Group(), g = this.guns.get('ak')!;
-    const m = new Mesh(g.lods[0], this.weaponMat); m.castShadow = true; gun.add(m);
+  /** One of the things made by scripts/bake-people.mjs. The last level of detail, unless told otherwise. */
+  prop(name: 'ak' | 'rifle' | 'scope' | 'glasses' | 'pistol' | 'bag' | 'belt' | 'book' | 'radio', lod = 9) { const l = this.guns.get(name)!.lods, m = new Mesh(l[Math.min(lod, l.length - 1)], this.weaponMat); m.castShadow = true; return m; }
+
+  /** `role` decides what he carries, which is how Wren can tell him from the others. */
+  makeFighter(i: number, role: Role | null = null) {
+    const long = role === 'marksman', rig = new Rig(this.fighters[i % this.fighters.length], this.fighterMats[(i * 7 + (i >> 2)) % 3], long ? RIFLE_GRIP : AK_GRIP);
+    const gun = new Group(); let glasses: Mesh | null = null;
+    if (long) gun.add(this.prop('rifle'), this.prop('scope')); else gun.add(this.prop(role === 'officer' ? 'pistol' : 'ak', 0));
     rig.add(gun);
-    return { rig, gun };
+    if (role === 'spotter') { glasses = this.prop('glasses'); rig.add(glasses); }
+    // The bag hangs from the hips and its strap lies on the chest, both modelled in place on the standing figure.
+    if (role === 'clerk') for (const [n, b] of [['bag', BONE.hips], ['belt', BONE.chest]] as const) { const m = this.prop(n), [x, y, z] = BONES[b].at; m.position.set(-x, -y, -z); rig.bones[b].add(m); }
+    return { rig, gun, glasses };
+  }
+
+  /** The Broker: a man in the clothes of the crew, with a pistol instead of a green outline. */
+  makeBroker() {
+    const rig = new Rig(this.hostages[0], this.brokerMat, AK_GRIP), gun = new Group(); gun.add(this.prop('pistol', 0)); rig.add(gun);
+    return { rig, gun, glasses: null };
   }
 
   makeHostage(i: number) {

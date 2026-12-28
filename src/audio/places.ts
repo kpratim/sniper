@@ -46,6 +46,32 @@ export function sea(rate: number, seconds = 24, seed = 11): Stereo {
   return out;
 }
 
+/** Goods train behind the hall: a deep rumble, and wheels over the rail joints. To be played in a loop. */
+export function train(rate: number, joints = 18, seed = 31): Stereo {
+  const gap = 0.66, n = Math.round(rate * gap * joints), out = pair(n), r = rng(seed), hits: { at: number; a: number }[] = [];
+  for (let j = 0; j < joints; j++) for (const [d, a] of [[0, 1], [0.11, 0.8], [0.3, 0.55], [0.41, 0.45]]) hits.push({ at: j * gap + d + r() * 0.012, a: a * (0.75 + r() * 0.5) });
+  out.forEach((d, ch) => {
+    const beat = new Float32Array(n), white = ring(n, r), a = 1 - Math.exp((-6.283 * 95) / rate), b = 1 - Math.exp((-6.283 * 900) / rate), c = 1 - Math.exp((-6.283 * 260) / rate); let l1 = 0, l2 = 0, h1 = 0, h2 = 0;
+    for (const h of hits) for (let k = 0; k < rate * 0.4; k++) beat[(Math.round(h.at * rate) + k) % n] += h.a * Math.min(1, k / (rate * 0.004)) * Math.exp(-k / (rate * 0.05));
+    twice(n, (i) => { const x = white[i]; l1 += (x - l1) * a; l2 += (l1 - l2) * a; h1 += (x - h1) * b; h2 += (h1 - h2) * c; return l2 * (2.2 + 3.4 * beat[i]) + (h1 - h2) * (0.05 + (ch ? 0.3 : 0.36) * beat[i]); }, d);
+  });
+  return out;
+}
+
+/** Pump in the hold of the freighter: a slow diesel, and water falling into the sea. To be played in a loop. */
+export function pump(rate: number, seconds = 10, seed = 47): Stereo {
+  const n = Math.round(rate * seconds), out = pair(n), r = rng(seed), beats = Math.round(seconds * 5.2), size = Array.from({ length: beats }, () => 0.8 + r() * 0.35);
+  out.forEach((d, ch) => {
+    const white = ring(n, r), a = 1 - Math.exp((-6.283 * 420) / rate), b = 1 - Math.exp((-6.283 * 3400) / rate), c = 1 - Math.exp((-6.283 * 1100) / rate); let l = 0, h1 = 0, h2 = 0;
+    twice(n, (i) => {
+      const t = i / n, k = t * beats, s = Math.exp(-(k % 1) * 4.2) * size[Math.floor(k) % beats], x = white[i]; l += (x - l) * a; h1 += (x - h1) * b; h2 += (h1 - h2) * c;
+      const hum = Math.sin(6.283185307 * Math.round(52 * seconds) * t) + 0.55 * Math.sin(6.283185307 * Math.round(104 * seconds) * t + 0.6) + 0.3 * Math.sin(6.283185307 * Math.round(156 * seconds) * t + ch * 0.4);
+      return hum * (0.05 + 0.2 * s) + l * 0.45 * s + (h1 - h2) * 0.07;
+    }, d);
+  });
+  return out;
+}
+
 /** Sea wind: gusts, and a faint whistle in the railings that rises with them. To be played in a loop. */
 export function gale(rate: number, seconds = 19, seed = 23): Stereo {
   const n = Math.round(rate * seconds), out = pair(n), r = rng(seed), turns = [1, 2, 3, 5, 8].map((k) => ({ k, a: 1 / Math.sqrt(k), p: r() * 6.283 }));

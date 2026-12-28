@@ -5,9 +5,12 @@ import { Assets } from './core/assets.ts';
 import { Input } from './core/input.ts';
 import { Effects } from './fx/effects.ts';
 import { Particles } from './fx/particles.ts';
+import { afterMission, readClues } from './game/clues.ts';
 import { Game } from './game/game.ts';
+import { LEVELS, award, isLevel, readBests, type Level } from './game/goals.ts';
 import { FIRST } from './game/player.ts';
-import { MISSIONS, isMap } from './maps/index.ts';
+import { CHAPTERS, afterChapter, newStory, nextMap, readStory } from './game/story.ts';
+import { MISSIONS, isMap, type MapId } from './maps/index.ts';
 import { loadPanorama } from './lighting/panorama.ts';
 import { atmos } from './lighting/atmosphere.ts';
 import { Post } from './lighting/post.ts';
@@ -25,11 +28,15 @@ const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 const pick = params.get('q') ?? stored('deadroad.quality') ?? 'high';
 const quality = (pick in QUALITY ? pick : 'high') as Quality;
 const wanted = params.get('map') ?? stored('deadroad.map'), map = isMap(wanted) ? wanted : 'desert', brief = MISSIONS[map];
+/** Set just before the page reloads for the next map of the story, and used up by that load. */
+const TELL = 'deadroad.tell', telling = (() => { try { const v = sessionStorage.getItem(TELL) === map; sessionStorage.removeItem(TELL); return v; } catch { return false; } })();
 type Mode = 'menu' | 'play' | 'pause' | 'end' | 'free';
 
 async function boot() {
   const ui = new Ui();
   ui.quality = quality; ui.map = map; ui.volume = Number(stored('deadroad.volume') ?? 0.8);
+  ui.story = readStory(stored('deadroad.story')); ui.clues = readClues(stored('deadroad.clues')); ui.inStory = telling; if (telling) ui.storyPage();
+  { const l = stored('deadroad.level'); if (isLevel(l)) ui.level = l; } ui.bests = readBests(stored('deadroad.best'));
   ui.loading('Starting the renderer');
   const renderer = new WebGPURenderer({ antialias: false, forceWebGL: params.has('webgl') } as any);
   await renderer.init();
@@ -49,7 +56,8 @@ async function boot() {
   const fx = new Effects(atlas, world.noise, !world.site); scene.add(fx.root); if (world.mood) { fx.dust = world.mood.dust; fx.dusty = world.mood.dusty; }
   const post = new Post(renderer, scene, camera, quality, map, people.marks);
   const input = new Input(renderer.domElement);
-  const game = new Game(scene, world, sun, post.u, fx, audio, ui, trucks, people, brief);
+  const game = new Game(scene, world, sun, post.u, fx, audio, ui, trucks, people, brief); game.clues = ui.clues;
+  const setLevel = (l: Level) => { ui.level = l; game.level = LEVELS[l]; post.u.solid.value = LEVELS[l].through ? 0 : 1; }; setLevel(ui.level);
 
   let size: [number, number] | null = null, mode: Mode = 'menu', scopedWas: boolean | null = null, fovWas = 0;
   const lens = (force = false) => {
@@ -108,18 +116,29 @@ async function boot() {
   const play = () => { mode = 'play'; ui.play(); input.release(); input.enabled = true; input.lock(); audio.start(); audio.pause(false); };
   const start = (onCrest: boolean) => { game.restart(onCrest); play(); };
   const pause = () => { if (mode !== 'play') return; mode = 'pause'; input.enabled = false; input.unlock(); audio.pause(true); ui.pause(); };
-  const title = () => { game.restart(false); input.enabled = false; input.unlock(); audio.pause(true); stageMenu(); mode = 'menu'; ui.menu(); };
+  const title = () => { ui.inStory = false; game.restart(false); input.enabled = false; input.unlock(); audio.pause(true); stageMenu(); mode = 'menu'; ui.menu(); };
   const stageMenu = () => { const p = game.player; p.reset(new Vector3(FIRST.x, 0, FIRST.z), true); p.pos.set(4.1, world.site ? heightAt(4.1, -5.4) : 0, -5.4); p.update(0, null); };
+  const keep = () => { game.clues = ui.clues; store('deadroad.clues', JSON.stringify(ui.clues)); store('deadroad.story', JSON.stringify(ui.story)); };
+  const travel = (m: MapId) => { store('deadroad.map', m); const u = new URL(location.href); u.searchParams.delete('map'); if (u.href === location.href) location.reload(); else location.href = u.href; };
+  /** Goes to a chapter: at once if this is its map, otherwise the page is loaded again with that map. */
+  const tell = (fresh: boolean) => {
+    if (fresh) { ui.story = newStory(0); ui.clues = readClues(null); keep(); }
+    const to = nextMap(ui.story) ?? CHAPTERS[0]; if (to === map) { title(); ui.inStory = true; ui.storyPage(); ui.ready(); return; }
+    try { sessionStorage.setItem(TELL, to); } catch { /* private window: the title screen offers to continue */ } travel(to);
+  };
   ui.bind({
+    story: tell, close: () => { ui.story = { ...ui.story, closed: true }; keep(); },
     start: () => start(false), resume: play, restart: () => start(false), again: () => start(true), quit: title,
     quality: (q) => { store('deadroad.quality', q); const u = new URL(location.href); u.searchParams.delete('q'); location.href = u.href; },
-    map: (m) => { store('deadroad.map', m); const u = new URL(location.href); u.searchParams.delete('map'); if (u.href === location.href) location.reload(); else location.href = u.href; },
+    map: travel, level: (l) => { setLevel(l); store('deadroad.level', l); },
     volume: (v) => { store('deadroad.volume', String(v)); audio.setVolume(v); },
   });
   input.onAction = (a, down) => { if (a === 'pause') pause(); else if (mode === 'play') game.action(a, down); };
   input.onUnlock = pause;
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-  game.onEnd = (won, reason, stats) => { mode = 'end'; input.enabled = false; input.unlock(); ui.end(won, reason, stats); };
+  game.onEnd = (won, reason, stats) => { ui.clues = afterMission(ui.clues, map, won, stats.clue); ui.story = afterChapter(ui.story, map, won, ui.inStory); keep(); mode = 'end'; input.enabled = false; input.unlock();
+    /* Read again: another tab may have stored a result since this one was opened. */ const had = stored('deadroad.best'), got = won ? award(had === null ? ui.bests : readBests(had), map, ui.level, stats) : null; if (got) { ui.bests = got.bests; store('deadroad.best', JSON.stringify(got.bests)); } ui.end(won, reason, stats, got?.award ?? null);
+  };
 
   // Compile every pipeline before play: fire, smoke, both lenses, every truck and figure.
   ui.loading('Warming up shaders');
@@ -133,7 +152,7 @@ async function boot() {
     // The kill camera is the only view that shows fighters at full detail, so their first use is here.
     for (let i = 0; i < 4; i++) { [...game.hostiles, ...game.hostages].forEach((h) => h.rig.setLod(near > 1 ? 2 : i < 2 ? 0 : 1)); render(1 / 60); await new Promise((r) => setTimeout(r, 0)); }
   }
-  warming = false; fx.reset(); title();
+  warming = false; fx.reset(); if (telling) { title(); ui.inStory = true; ui.storyPage(); ui.ready(); } else title();
 
   let last = performance.now();
   const stats = { n: 0, sum: 0, worst: 0 };
@@ -145,6 +164,7 @@ async function boot() {
     const dbg: any = ((window as any).dbg = { renderer, scene, camera, sun, world, post, atmos, look, game, fx, ui, audio, input, stats });
     dbg.mode = (m?: Mode) => { if (m) mode = m; return mode; };
     dbg.bot = (idle: string | null = null, skill: keyof typeof SKILLS = 'steady') => (bot = new Bot(game, idle, SKILLS[skill])); dbg.noBot = () => (bot = null);
+    dbg.level = (l: Level) => setLevel(l);
     dbg.start = (onCrest = false) => start(onCrest);
     const { lineup, falls } = await import('./game/lineup.ts');
     dbg.lineup = (pose?: string, turn?: number) => { mode = 'free'; ui.play(); return lineup(scene, game, pose, turn); };
@@ -154,7 +174,7 @@ async function boot() {
     /** Renders settled frames at a fixed size and saves the last through the dev server. */
     dbg.shot = async (name: string, w = 1280, h = 720, frames = 40, live = false) => {
       renderer.setAnimationLoop(null); size = [w, h]; resize(); (renderer as any).frameAutoUpdate = false;
-      for (let i = 0; i < frames; i++) { (renderer as any).updateFrame(1 / 60); if (live) frame(1 / 60); else render(1 / 60); await new Promise((r) => setTimeout(r, 0)); }
+      for (let i = 0; i < frames; i++) { (renderer as any).updateFrame(1 / 60); if (live) frame(1 / 60); else render(1 / 60); /* WebGL clears the canvas once it has been shown, so the last frame is read at once. */ if (i < frames - 1) await new Promise((r) => setTimeout(r, 0)); }
       const blob: Blob = await new Promise((r) => renderer.domElement.toBlob((b) => r(b!), 'image/jpeg', 0.92));
       await fetch(`/__shot?name=${name}`, { method: 'POST', body: blob });
       (renderer as any).frameAutoUpdate = true; size = null; resize(); last = performance.now(); renderer.setAnimationLoop(loop);

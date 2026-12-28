@@ -30,13 +30,17 @@ The bullet flies straight: there is no wind to allow for.
 
 The last kill of the mission plays as a slow-motion close-up of three to four seconds. The mission is frozen while it runs. Click to skip it.
 
+## Story
+
+"Start story" plays Desert, Warehouse and Ship in order, with a page of story before each and the ledger after it: 18 names, the saved ones crossed out. You can leave it and continue later from the title screen. Each mission can also be played alone.
+
 ## Missions
 
 | Mission | Where the hostages are | First shot |
 |---|---|---|
 | Desert | In five trucks on the road | Stops the trucks, hit or miss |
-| Warehouse | In an old storage hall with an open front | Alerts everyone; until then they stand guard or patrol |
-| Ship | On the deck of a freighter at anchor | Same as Warehouse |
+| Warehouse | In an old storage hall with an open front | Goes unheard while the train passes. Otherwise it alerts everyone |
+| Ship | On the deck of a freighter at anchor | The same, with a pump on board instead of a train |
 
 The mission is chosen on the title screen, which loads that map. The browser remembers the choice. Only Desert has vehicles and explosions.
 
@@ -45,25 +49,82 @@ The mission is chosen on the title screen, which loads that map. The browser rem
 - Kill all 14 terrorists. The six hostages have a green outline in the scope.
 - Hitting a hostage, or killing one with an explosion, ends the mission at once.
 
+## Levels
+
+Chosen on the title screen, for the story and for single missions.
+
+| Level | What changes |
+|---|---|
+| Easy | Enemy shots hit 40% less often and do 30% less damage |
+| Normal | Nothing. All numbers under Difficulty are for this level |
+| Hard | No eye symbol, and the green outline does not show through walls, trucks and canvas. Enemy fire as on Normal |
+
+## Goals
+
+Each mission has four goals. They count only when the mission is won, on any level, and can be collected over several wins.
+
+| Desert | Warehouse | Ship |
+|---|---|---|
+| Save the ledger | 5 quiet kills | 7 quiet kills |
+| 80% accuracy | Save the radio | Find the Broker within 20 s |
+| Under 3 minutes | Stop a witness | The marksman never fires |
+| Never be hit | Never be hit | 80% accuracy |
+
+- The Broker counts as found in time if he falls before the search begins.
+- A witness is stopped when he falls before the red ring runs out.
+- Each mission's picture on the title screen shows the goals reached as green dots, the hardest level won, and the fastest time on that level.
+
+Results are kept in the browser (`deadroad.best`), and so is the level (`deadroad.level`).
+
+## Quiet kills (Warehouse and Ship)
+
+Until the alarm, the scope shows:
+
+- A bar at the top: how long the noise lasts, or how long until it comes back.
+- An eye beside the crosshair: another terrorist would see this man fall (not on Hard).
+- A red ring with "!": this man has seen something and shouts when the ring has run out (3 s).
+
+## Four men to look for
+
+| Man | How to spot him | Why he matters |
+|---|---|---|
+| Spotter | Binoculars | Without him they need 25 s to find Wren, not 9 |
+| Officer | Pistol, points at the others | Moves them to new cover. When he falls, they stand about for 5 s |
+| Marksman | Long rifle, scope glints for 3 s | Then one dangerous shot. Shoot him first, or move 2 m |
+| Clerk (Desert, Warehouse) | Leather satchel | Destroys the ledger or the radio in 40 s. Saving it helps in the next mission |
+
+On the Ship, a fifth man, the Broker, hides among the crew. He has no green outline.
+
+Saved evidence (`deadroad.clues`) and the story (`deadroad.story`) are kept in the browser when a mission is won.
+
 ## Difficulty
 
 | Number | File | Meaning |
 |---|---|---|
 | `CRUISE` | `src/game/convoyModel.ts` | Truck speed, m/s |
-| `SEARCH_TIME` | `src/game/threat.ts` | Seconds before they find Wren |
+| `SEARCH` | `src/game/roles.ts` | Seconds before they find Wren, with and without the spotter |
+| `OFFICER` | `src/game/roles.ts` | Seconds between his orders, and how long they stand about when he falls |
+| `MARKSMAN` | `src/game/roles.ts` | Seconds of glint and rest, chance to hit, damage |
+| `WORK` | `src/game/roles.ts` | Seconds the clerk needs to destroy the evidence |
+| `HUNT` | `src/game/roles.ts` | Seconds until each radio line while the Broker is searched for; the last two are hints |
+| `STARE` | `src/game/roles.ts` | How close and how long the crosshair has to rest on the Broker before he draws his pistol |
+| `LEVELS` | `src/game/goals.ts` | What each level changes, compared with Normal |
+| `GOAL` | `src/game/goals.ts` | What the goals ask for: time, accuracy, seconds to find the Broker, quiet kills |
 | `RESCUE` | `src/game/threat.ts` | How fast they get accurate, how accurate, and damage per hit |
 | `PACE` | `src/game/hostile.ts` | Seconds they stay up to shoot and down in cover |
 | `SHIELD` | `src/game/hostile.ts` | How far a terrorist shows from behind a hostage, m |
+| `NOISE` | `src/game/notice.ts` | Seconds of noise that covers a shot, and of quiet between |
+| `NOTICE` | `src/game/notice.ts` | How far they notice a falling man or a body, how wide they see, and seconds until a witness shouts |
 | `HANDLING` | `src/game/player.ts` | Seconds between two shots, and to change an empty magazine |
 | `FUSE` | `src/game/harm.ts` | Hits before fuel or ammunition blows up |
 
-Loudness of the sea, the sea wind and the hall echo: `PLACE` in `src/audio/audio.ts`.
+Loudness of the train, the pump, the sea, the sea wind, the hall echo and the low tone of danger: `PLACE` in `src/audio/audio.ts`.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `src/game` | Ballistics, hit zones, convoy, people's behaviour, threat model, mission state, who a shot can hurt, falling bodies, kill camera |
+| `src/game` | Ballistics, hit zones, convoy, people's behaviour, threat model, who notices what before the alarm (`notice.ts`), the special men (`roles.ts`), evidence carried between missions (`clues.ts`), chapters, story pages and the ledger (`story.ts`), levels, goals and best results (`goals.ts`), mission state, who a shot can hurt, falling bodies, kill camera |
 | `src/maps` | Warehouse and Ship: mission texts, solid blocks, positions of people, paths, what stops a bullet |
 | `src/world` | Desert terrain, rocks and plants, sky, ruin, power line; how the warehouse and the ship are drawn |
 | `src/models` | Trucks, people, rifle, poses |
@@ -106,6 +167,6 @@ These work with `npm run dev` only, apart from `?map`, `?q` and `?webgl`.
 In the browser console of the dev server, `dbg.start()` followed by one of these shows people close up:
 
 - `dbg.lineup('idle')` stands the four soldiers in a row. Other poses: `aim`, `kneel`, `run`, `cover`.
-- `dbg.lineup('hands')` shows the hostages. Other poses: `held`, `duck`, `march`, `freed`. `dbg.lineup('shield')` shows terrorists behind hostages.
+- `dbg.lineup('hands')` shows the hostages. Other poses: `held`, `duck`, `march`, `freed`. `dbg.lineup('shield')` shows terrorists behind hostages, `dbg.lineup('roles')` and `dbg.lineup('roles2')` the four special men at rest and at work.
 - `dbg.falls(8, 'chest')` shows how they land. Other hits: `head`, `leg`, `blast`. The first number is the seconds to simulate.
 - `dbg.look(1.5, 1.35, 16.2, 1.5, 0.95, 12, 34)` places the camera in front of them.

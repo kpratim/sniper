@@ -304,6 +304,51 @@ function ak() {
   return bakeAO(g, { rays: 28, dist: 0.12 });
 }
 
+// ---------------------------------------------------------------- What the four special men carry
+/** Binoculars: eyepieces toward -Z, origin between the barrels. */
+function glasses() {
+  const g = new Geo(), body = { c: [0.03, 0.032, 0.028, 0.2], rough: 0.7, metal: 0 };
+  for (const s of [1, -1]) g.at(0.036 * s, 0, 0, 0, 0, 0, () => {
+    g.at(0, 0, 0, 0, -Math.PI / 2, 0, () => { g.use(body).lathe([[-0.07, 0.006], [-0.072, 0.0175], [-0.05, 0.019], [-0.045, 0.0165], [-0.02, 0.018], [0.0, 0.025], [0.05, 0.027], [0.084, 0.029], [0.09, 0.029], [0.09, 0.025], [0.08, 0.024]], 26); g.use({ c: [0.05, 0.02, 0.05, 0], rough: 0.08, metal: 0.9 }).lathe([[0.079, 0.0245], [0.081, 0.015], [0.0815, 0]], 20); });
+  });
+  g.use(body).at(0, 0.004, 0.012, 0, 0, 0, () => g.box(0.05, 0.02, 0.05, 0.006)); g.at(0, 0.01, 0.0, 0, -Math.PI / 2, 0, () => g.lathe([[-0.03, 0], [-0.03, 0.009], [0.03, 0.009], [0.03, 0]], 16));
+  g.use(webbing([0.09, 0.08, 0.05])).tube([[0.06, -0.004, -0.02], [0.1, -0.09, -0.06], [0.05, -0.17, -0.09], [-0.05, -0.17, -0.09], [-0.1, -0.09, -0.06], [-0.06, -0.004, -0.02]], 0.004, 5);
+  return bakeAO(g, { rays: 24, dist: 0.08 });
+}
+/** Pistol: barrel along +Z, origin at the grip. */
+function pistol() {
+  const g = new Geo();
+  g.use(GUN).at(0, 0.052, 0.062, 0, 0, 0, () => g.box(0.027, 0.032, 0.2, 0.005)); g.at(0, 0.03, 0.058, 0, 0, 0, () => g.box(0.024, 0.016, 0.17, 0.004)); g.at(0, 0.071, 0.152, 0, 0, 0, () => g.box(0.004, 0.007, 0.008, 0.001)); g.at(0, 0.071, -0.03, 0, 0, 0, () => g.box(0.016, 0.007, 0.007, 0.001));
+  g.at(0, 0, 0, 0, -Math.PI / 2, 0, () => g.at(0, 0.052, 0, 0, 0, 0, () => g.lathe([[0.16, 0.0085], [0.168, 0.0085], [0.168, 0.004]], 14)));
+  for (let i = 0; i < 6; i++) g.at(0, 0.054, -0.026 + i * 0.0065, 0, 0, 0, () => g.box(0.0282, 0.022, 0.002, 0.0004));
+  g.use(MAT.dark).at(0, -0.018, -0.012, 0.24, 0, 0, () => g.box(0.029, 0.1, 0.046, 0.009)); g.use(GUN).tube([[0, 0.022, 0.082], [0, -0.004, 0.08], [0, -0.012, 0.055], [0, -0.004, 0.024]], 0.0032, 6); g.tube([[0, 0.022, 0.046], [0, 0.006, 0.05]], 0.003, 5);
+  return bakeAO(g, { rays: 24, dist: 0.08 });
+}
+const HIDE = { ...MAT.leather, c: [0.2, 0.085, 0.035, 0.15], rough: 0.62 };
+/** Canvas bag on the left hip and, on its own, the strap across the chest. Both in the space of the standing figure. */
+function satchel() {
+  const bag = new Geo(), belt = new Geo();
+  bag.at(0.2, 0.86, 0.13, 0, -0.85, 0.04, () => { bag.use(HIDE).box(0.09, 0.25, 0.32, 0.026); bag.at(0.046, 0.045, 0, 0, 0, 0, () => bag.box(0.014, 0.17, 0.335, 0.006)); bag.at(0, 0.128, 0, 0, 0, 0, () => bag.box(0.1, 0.014, 0.335, 0.006)); for (const z of [-0.09, 0.09]) { bag.use(webbing([0.12, 0.075, 0.035])).at(0.055, 0.0, z, 0, 0, 0, () => bag.box(0.006, 0.16, 0.026, 0.002)); bag.use(MAT.steel).at(0.06, -0.03, z, 0, 0, 0, () => bag.box(0.004, 0.022, 0.03, 0.002)); } });
+  for (const s of [1, -1]) strap(belt.use(HIDE), (s > 0 ? [[0.17, 0.97, 0.19], [0.13, 1.08, 0.215], [0.08, 1.17, 0.222], [0.02, 1.27, 0.212], [-0.04, 1.36, 0.19], [-0.09, 1.44, 0.15], [-0.125, 1.5, 0.07], [-0.13, 1.525, 0.0]] : [[0.21, 0.98, 0.05], [0.2, 1.05, -0.1], [0.12, 1.16, -0.18], [0.03, 1.29, -0.2], [-0.06, 1.42, -0.17], [-0.12, 1.5, -0.08], [-0.13, 1.525, 0.0]]), (s > 0 ? [[0.3, 0, 1], [0.2, 0, 1], [0.1, 0, 1], [0, 0.15, 1], [0, 0.3, 1], [-0.1, 0.6, 1], [-0.1, 1, 0.5], [-0.1, 1, 0]] : [[1, 0, 0], [0.8, 0, -1], [0.2, 0, -1], [0, 0.1, -1], [0, 0.4, -1], [-0.1, 1, -0.6], [-0.1, 1, 0]]), 0.046, 0.006);
+  return { bag: bakeAO(bag, { rays: 24, dist: 0.12 }), belt: bakeAO(belt, { rays: 16, dist: 0.05 }) };
+}
+/** The ledger, lying open. */
+function book() {
+  const g = new Geo(), page = { c: [0.72, 0.66, 0.5, 0.6], rough: 0.9, metal: 0 };
+  for (const s of [1, -1]) g.at(0.075 * s, 0.012, 0, 0, 0, 0.12 * s, () => { g.use({ c: [0.16, 0.03, 0.02, 0.6], rough: 0.7, metal: 0 }).at(0, -0.004, 0, 0, 0, 0, () => g.box(0.158, 0.006, 0.23, 0.002)); g.use(page).at(-0.003 * s, 0.006, 0, 0, 0, 0, () => g.box(0.144, 0.016, 0.214, 0.005)); g.use({ c: [0.1, 0.09, 0.08, 0.5], rough: 0.9, metal: 0 }); for (let i = 0; i < 9; i++) g.at(-0.004 * s, 0.0142, -0.08 + i * 0.02, 0, 0, 0, () => g.box(0.11, 0.0006, 0.004, 0.0002)); });
+  return bakeAO(g, { rays: 16, dist: 0.05 });
+}
+/** Field radio with its aerial. Stands on its underside, front toward -Z, where the man who works it stands. */
+function radio() {
+  const g = new Geo(), box = { c: [0.13, 0.15, 0.08, 1], rough: 0.65, metal: 0.4 }, knob = { c: [0.03, 0.03, 0.028, 0.3], rough: 0.5, metal: 0.2 };
+  g.use(box).at(0, 0.15, 0, 0, 0, 0, () => g.box(0.46, 0.3, 0.26, 0.014)); for (const x of [-0.24, 0.24]) g.use(knob).tube([[x, 0.12, -0.06], [x * 1.12, 0.15, -0.05], [x * 1.12, 0.15, 0.05], [x, 0.12, 0.06]], 0.007, 6);
+  g.use({ c: [0.06, 0.065, 0.045, 0.6], rough: 0.6, metal: 0.3 }).at(0, 0.15, -0.131, 0, 0, 0, () => g.box(0.42, 0.26, 0.008, 0.003));
+  for (const [x, y, r] of [[-0.15, 0.22, 0.026], [-0.06, 0.22, 0.02], [0.02, 0.22, 0.02], [-0.15, 0.1, 0.02], [-0.07, 0.1, 0.02]]) g.use(knob).at(x, y, -0.135, 0, Math.PI / 2, 0, () => g.lathe([[0, 0], [0, r], [0.022, r * 0.86], [0.022, 0]], 18));
+  g.use({ c: [0.6, 0.45, 0.16, 0], rough: 0.3, metal: 0 }).at(0.13, 0.215, -0.136, 0, 0, 0, () => g.box(0.11, 0.05, 0.004, 0.002)); g.use(MAT.dark).at(0.13, 0.09, -0.137, 0, 0, 0, () => { for (let i = 0; i < 6; i++) g.at(0, -0.035 + i * 0.014, 0, 0, 0, 0, () => g.box(0.11, 0.006, 0.006, 0.001)); });
+  g.use(MAT.steel).tube([[0.18, 0.3, 0.07], [0.185, 0.8, 0.075], [0.2, 1.5, 0.09]], 0.0045, 6); g.use(knob).at(0.18, 0.31, 0.07, 0, 0, Math.PI / 2, () => g.lathe([[-0.015, 0], [-0.015, 0.016], [0.03, 0.01], [0.03, 0]], 12));
+  return bakeAO(g, { rays: 28, dist: 0.15 });
+}
+
 const JOBS = ['wren', 'weapons', ...Object.keys(FIGHTERS), ...Object.keys(HOSTAGES)];
 if (isMainThread) {
   const only = process.argv[2];
@@ -311,7 +356,7 @@ if (isMainThread) {
 } else {
   const { writeModel } = await import('./lib/write.mjs');
   if (workerData === 'wren') { const { body, strips } = wren(); await writeModel(`${OUT}wren.glb`, [{ name: 'body', geo: body, lods: [1] }, { name: 'strips', geo: strips }]); }
-  else if (workerData === 'weapons') { const { g, sc, gl } = rifle(); await writeModel(`${OUT}weapons.glb`, [{ name: 'rifle', geo: g }, { name: 'scope', geo: sc }, { name: 'lens', geo: gl }, { name: 'ak', geo: ak(), lods: [Infinity, 500] }]); }
+  else if (workerData === 'weapons') { const { g, sc, gl } = rifle(); await writeModel(`${OUT}weapons.glb`, [{ name: 'rifle', geo: g, lods: [Infinity, 1100] }, { name: 'scope', geo: sc, lods: [Infinity, 420] }, { name: 'lens', geo: gl }, { name: 'ak', geo: ak(), lods: [Infinity, 500] }, { name: 'glasses', geo: glasses() }, { name: 'pistol', geo: pistol() }, { name: 'bag', geo: satchel().bag }, { name: 'belt', geo: satchel().belt }, { name: 'book', geo: book() }, { name: 'radio', geo: radio() }]); }
   else if (workerData in HOSTAGES) await writeModel(`${OUT}${workerData}.glb`, [{ name: 'body', geo: hostage(workerData), lods: [1, 1, 1] }]);
   else await writeModel(`${OUT}fighter_${workerData}.glb`, [{ name: 'body', geo: fighter(workerData), lods: [1, 1, 1] }]);
 }

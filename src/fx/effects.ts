@@ -1,4 +1,4 @@
-import { BoxGeometry, Group, InstancedMesh, Matrix4, MeshBasicNodeMaterial, MeshStandardNodeMaterial, PointLight, Quaternion, Vector3, type PerspectiveCamera, type Texture } from 'three/webgpu';
+import { AdditiveBlending, BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, PlaneGeometry, MeshStandardNodeMaterial, PointLight, Quaternion, Vector3, type PerspectiveCamera, type Texture } from 'three/webgpu';
 import { tsl } from '../core/tsl.ts';
 import { scorch } from '../materials/terrainMaterial.ts';
 import { heightAt } from '../world/heightfield.ts';
@@ -30,6 +30,7 @@ export class Effects {
   private tracers: Tracer[] = [];
   private tracerMesh: InstancedMesh;
   private lights: { l: PointLight; peak: number; age: number; life: number }[] = [];
+  private flare: Mesh; private flareK = 0; private emberT = 0;
   private scorchNext = 0;
   /** Dust on the ground of this map: its colour, and how much there is of it. */ dust: RGB = SAND; dusty = 1;
   /** Strength of light from fires. Set for the view from 600 m, it blinds a camera a few metres away. */ glare = 1;
@@ -37,7 +38,7 @@ export class Effects {
   /** `fires`: things on this map can burn, so it needs lights for that. */
   constructor(atlas: Texture, noise: Texture, fires = true) {
     this.particles = new Particles(atlas); this.blood = new Blood(this.particles, noise); this.holes = new Holes(noise);
-    const { texture, positionWorld, vec3, mix, float } = tsl;
+    const { texture, positionWorld, vec3, mix, float, uv } = tsl;
     const dm = new MeshStandardNodeMaterial();
     const n = texture(noise, positionWorld.xz.mul(1.3));
     dm.colorNode = mix(vec3(0.02, 0.017, 0.015), vec3(0.16, 0.075, 0.04), n.x); dm.roughnessNode = float(0.85); dm.metalnessNode = float(0.2);
@@ -46,12 +47,16 @@ export class Effects {
     const tm = new MeshBasicNodeMaterial(); tm.colorNode = vec3(14, 5.2, 1.3); tm.fog = false;
     this.tracerMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), tm, 24);
     this.tracerMesh.frustumCulled = false; this.tracerMesh.count = 0;
+    // Sun on a scope lens: a hot point with four thin rays.
+    const gm = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending }), c = uv().sub(0.5).mul(2).abs(), away = c.length().oneMinus().max(0);
+    const ray = away.pow(3).mul(float(0.012).div(c.x.mul(c.y).add(0.012))); gm.colorNode = vec3(7, 6.6, 5.6).mul(away.pow(9).mul(1.6).add(ray.mul(0.8))); gm.fog = false;
+    this.flare = new Mesh(new PlaneGeometry(1, 1), gm); this.flare.frustumCulled = false; this.flare.renderOrder = 5; this.flare.scale.setScalar(1e-4); this.root.add(this.flare);
     // Lights exist from the start: adding one later would recompile every material mid-fight.
     for (let i = 0; i < 2; i++) { const l = new PointLight(0xff8a3a, 0, 90, 1.7); l.visible = fires; this.root.add(l); this.lights.push({ l, peak: 0, age: 1, life: 1 }); }
     this.root.add(this.blood.root, this.sparks.mesh, this.particles.mesh, this.debris, this.tracerMesh);
   }
 
-  reset() { this.particles.clear(); this.blood.reset(); this.holes.reset(); this.sparks.reset(); this.burning = []; this.chunks = []; this.tracers = []; for (const l of this.lights) { l.peak = 0; l.l.intensity = 0; } for (const s of scorch) s.value.set(0, 0, 0, 0); this.scorchNext = 0; }
+  reset() { this.flareK = 0; this.particles.clear(); this.blood.reset(); this.holes.reset(); this.sparks.reset(); this.burning = []; this.chunks = []; this.tracers = []; for (const l of this.lights) { l.peak = 0; l.l.intensity = 0; } for (const s of scorch) s.value.set(0, 0, 0, 0); this.scorchNext = 0; }
 
   private flash(x: number, y: number, z: number, peak: number, life: number) {
     const s = this.lights.reduce((a, b) => (a.peak * (1 - a.age / a.life) < b.peak * (1 - b.age / b.life) ? a : b));
@@ -82,6 +87,19 @@ export class Effects {
 
   /** Persistent fire with a drifting smoke column. */
   ignite(x: number, y: number, z: number, life: number, power = 1): Emitter { const e = { x, y, z, t: 0, next: 0, life, power }; this.burning.push(e); return e; }
+
+  /** The glint of a scope at `p`, `k` from 0 to 1. Null puts it out. */
+  glint(p: Vector3 | null, k: number) { this.flareK = p ? k : 0; if (p) this.flare.position.copy(p); }
+  /** A small fire of paper, for as long as this is called: low flames, a thread of smoke, and ash going up. */
+  ember(dt: number, x: number, y: number, z: number) {
+    for (this.emberT += dt; this.emberT > 0; this.emberT -= 0.04) {
+      this.particles.add({ x: x + R(-0.16, 0.16), y: y + 0.05, z: z + R(-0.1, 0.1), vx: R(-0.1, 0.1), vy: R(0.5, 1.2), vz: R(-0.1, 0.1), life: R(0.3, 0.7), size: R(0.11, 0.22), grow: 0.05, alpha: 0.95, r: 0.06, g: 0.04, b: 0.03, heat: R(0.8, 1.15), cool: 0.85, drag: 1, rise: 1.3, windage: 0.4, fadeIn: 0.05, spin: 1 });
+      if (Math.random() < 0.34) this.particles.add({ x: x + R(-0.08, 0.08), y: y + 0.4, z, vx: R(-0.12, 0.12), vy: R(0.9, 1.5), vz: R(-0.12, 0.12), life: R(3.5, 6.5), size: R(0.16, 0.26), grow: 0.36, alpha: 0.62, r: 0.1, g: 0.095, b: 0.09, drag: 0.5, rise: 1, fadeIn: 0.12, spin: 0.4 });
+      if (Math.random() < 0.12) this.particles.add({ x, y: y + 0.3, z, vx: R(-0.4, 0.4), vy: R(0.8, 1.8), vz: R(-0.4, 0.4), life: R(1.5, 3), size: R(0.015, 0.035), grow: 0, alpha: 0.95, r: 0.03, g: 0.03, b: 0.03, drag: 0.8, rise: 0.3, fadeIn: 0.05, spin: 3 });
+    }
+  }
+  /** Bits of plastic and glass off a radio being beaten. */
+  chips(p: Vector3) { for (let i = 0; i < 9; i++) this.particles.add({ x: p.x + R(-0.12, 0.12), y: p.y, z: p.z, vx: R(-1.6, 1.6), vy: R(0.8, 2.8), vz: R(-1.2, 1.2), life: R(0.5, 1), size: R(0.012, 0.03), grow: 0, alpha: 1, r: 0.07, g: 0.075, b: 0.05, drag: 0.5, rise: -9, windage: 0, fadeIn: 0.001 }); }
 
   throwDebris(x: number, y: number, z: number, n: number, speed: number) {
     for (let i = 0; i < n; i++) {
@@ -170,6 +188,9 @@ export class Effects {
     }
     this.debris.count = n; this.debris.instanceMatrix.needsUpdate = true; this.debris.visible = n > 0;
 
+    // A fixed size on the screen, so it can be seen without the scope.
+    const f = this.flare, away = f.position.distanceTo(camera.position); f.quaternion.copy(camera.quaternion);
+    f.scale.setScalar(this.flareK > 0 ? Math.max(0.5, (away * 2 * Math.tan((camera.fov * Math.PI) / 360) * (scoped ? 74 : 64)) / 1080) * this.flareK * R(0.8, 1.1) : 1e-4);
     this.tracers = this.tracers.filter((t) => (t.life -= dt) > 0);
     // About three pixels wide at any distance and zoom: a fixed width would fill the scope as a tracer comes close.
     const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / 1080;

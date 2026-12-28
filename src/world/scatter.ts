@@ -24,6 +24,7 @@ export class Scatter {
   readonly root = new Group();
   readonly blockers: Blocker[] = [];
   /** Placed large rocks, for resting others on top of them. */ private placed: { x: number; z: number; y: number; h: number; r: number }[] = [];
+  /** Bushes between Wren and the road that could hide a kneeling man: place, half the width, and top. */ private screens: { x: number; z: number; r: number; top: number }[] = [];
   private sets = new Map<string, LodInstances>();
   private near = new Map<string, LodInstances>();
   private all: LodInstances[] = [];
@@ -190,9 +191,17 @@ export class Scatter {
 
   private plant(k: string, x: number, z: number, s: number, r: Rng) {
     // Far plants use a baked front view, so they keep a fixed heading.
-    const [nx, , nz] = normalAt(x, z);
+    const [nx, , nz] = normalAt(x, z), set = this.sets.get(k)!;
+    if (z < -540 && z > roadZ(x)) this.screens.push({ x, z, r: (set as any).foot * s, top: heightAt(x, z) + set.height * s });
     const yaw = z < -200 ? 0 : r() * 6.283;
-    this.sets.get(k)!.place(x, heightAt(x, z) - 0.03 * s, z, [s * (0.9 + r() * 0.3) * (z < -200 && r() < 0.5 ? -1 : 1), s * (0.8 + r() * 0.4), s], yaw, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(nx * 0.4, 1, nz * 0.4).normalize()));
+    set.place(x, heightAt(x, z) - 0.03 * s, z, [s * (0.9 + r() * 0.3) * (z < -200 && r() < 0.5 ? -1 : 1), s * (0.8 + r() * 0.4), s], yaw, new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(nx * 0.4, 1, nz * 0.4).normalize()));
+  }
+
+  /** Metres of clear view beside the nearest bush that stands between two points, less than 0 if one is in the way. */
+  gap(a: Vector3, b: Vector3): number {
+    let best = 9;
+    for (const s of this.screens) { const k = (s.z - a.z) / (b.z - a.z); if (k <= 0 || k >= 1 || a.y + (b.y - a.y) * k > s.top) continue; best = Math.min(best, Math.abs(a.x + (b.x - a.x) * k - s.x) - s.r); }
+    return best;
   }
 
   update(camera: PerspectiveCamera, pixelScale: number) {

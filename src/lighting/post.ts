@@ -6,7 +6,7 @@ import { tsl, type N } from '../core/tsl.ts';
 import { LATE, QUALITY, lower, sizing, type Quality } from './quality.ts';
 import type { MapId } from '../maps/index.ts';
 
-const { pass, mrt, output, velocity, uniform, uv, vec2, vec3, vec4, float, int, Fn, Loop, mix, smoothstep, clamp, max, min, dot, pow, length, If, texture: _t, interleavedGradientNoise, screenCoordinate, agxToneMapping, screenSize, sRGBTransferOETF, convertToTexture } = tsl;
+const { pass, mrt, output, velocity, uniform, uv, step, vec2, vec3, vec4, float, int, Fn, Loop, mix, smoothstep, clamp, max, min, dot, pow, length, If, texture: _t, interleavedGradientNoise, screenCoordinate, agxToneMapping, screenSize, sRGBTransferOETF, convertToTexture } = tsl;
 void _t;
 
 export class Post {
@@ -24,11 +24,14 @@ export class Post {
     damage: uniform(0),
     fade: uniform(0),
     outline: uniform(0), // 1 draws the green line round hostages
+    solid: uniform(0), // 1 hides the green line where something stands in front
+    slack: uniform(0.1), // metres, see `open`
+    near: uniform(0.12), far: uniform(14500), // lens of the scene, to turn depth into metres
     aspect: uniform(16 / 9),
   };
 
   /** `marks` holds plain white copies of the people to outline. */
-  constructor(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, private q: Quality, private map: MapId, marks: Scene) {
+  constructor(renderer: WebGPURenderer, scene: Scene, private camera: PerspectiveCamera, private q: Quality, private map: MapId, marks: Scene) {
     const cfg = QUALITY[q];
     const u = this.u;
     const scenePass: N = pass(scene, camera, { samples: 0 } as any);
@@ -56,7 +59,7 @@ export class Post {
     glow.setResolutionScale(0.25);
 
     // Shapes to outline, drawn on their own so nothing hides them, at full canvas size and without the temporal jitter.
-    const shapes: N = pass(marks, camera, { samples: 0, type: UnsignedByteType } as any), shape = shapes.getTextureNode(), draw = shapes.updateBefore.bind(shapes);
+    const shapes: N = pass(marks, camera, { samples: 0, type: UnsignedByteType } as any), shape = shapes.getTextureNode(), shapeDepth = shapes.getTextureNode('depth'), draw = shapes.updateBefore.bind(shapes);
     shapes.updateBefore = (frame: any) => {
       if (!u.outline.value) return;
       const p = camera.projectionMatrix, had = this.unjittered.copy(p); if (resolved._viewOffsetEnabled) p.copy(resolved._originalProjectionMatrix);
@@ -115,9 +118,19 @@ export class Post {
       g.assign(mix(g, vec3(l.mul(0.6), l.mul(0.18), l.mul(0.14)), u.damage.mul(smoothstep(0.25, 1.0, r))));
       // Green line round hostages: after the grade, so shade, sun and smoke never change its colour. Two pixels wide at 1080 lines and below.
       If(u.outline.greaterThan(0.5), () => {
-        const px = max(float(1), screenSize.y.div(1080)).mul(2).div(screenSize), near = float(0).toVar();
-        for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; near.assign(max(near, shape.sample(st.add(px.mul(vec2(Math.cos(a), Math.sin(a))))).r)); }
-        g.assign(mix(g, vec3(0.16, 1, 0.38), near.mul(float(1).sub(shape.sample(st).r))));
+        const px = max(float(1), screenSize.y.div(1080)).mul(2).div(screenSize), line = float(0).toVar();
+        const metres = (d: N) => u.near.mul(u.far).div(u.far.sub(u.far.sub(u.near).mul(d)));
+        /** Whether nothing is in front of the person here: the scene ends where the person does, give or take 5 cm and a pixel. */
+        const open = (at: N) => shape.sample(at).r.mul(step(metres(shapeDepth.sample(at).r).sub(metres(depth.sample(at).r)), u.slack));
+        const trace = (at: (p: N) => N) => {
+          const near = float(0).toVar();
+          for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; near.assign(max(near, at(st.add(px.mul(vec2(Math.cos(a), Math.sin(a))))))); }
+          return near.mul(float(1).sub(at(st)));
+        };
+        line.assign(trace((p) => shape.sample(p).r));
+        // Depth is read only where there is a line, so the rest of the picture costs nothing extra.
+        If(u.solid.greaterThan(0.5).and(line.greaterThan(0.01)), () => { line.assign(trace(open)); });
+        g.assign(mix(g, vec3(0.16, 1, 0.38), line));
       });
       g.addAssign(interleavedGradientNoise(screenCoordinate.xy.add(17)).sub(0.5).mul(0.012));
       return vec4(clamp(g.mul(float(1).sub(u.fade)), 0, 1), 1);
@@ -151,6 +164,9 @@ export class Post {
   }
 
   render() {
+    this.u.near.value = this.camera.near; this.u.far.value = this.camera.far;
+    // Width of a pixel 620 m away, where everyone is, in a picture 1080 lines high.
+    this.u.slack.value = 0.05 + (1240 * Math.tan((this.camera.fov * Math.PI) / 360)) / 1080;
     this.pipeline.render();
   }
 }
