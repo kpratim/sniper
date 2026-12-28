@@ -128,6 +128,20 @@ export class Audio {
     const at = dist / C, k = 1 / (1 + dist / 420); if (kind === 'land') { this.burst({ at, dur: 0.24, gain: 0.5 * k, hz: 300, hz2: 80, brown: true, pan }); this.burst({ at, dur: 0.4, gain: 0.2 * k, hz: 2600, type: 'bandpass', pan }); return; }
     for (let i = 0; i < 3; i++) { const hz = 780 + Math.random() * 260; this.tone({ at: at + i * 0.13, dur: 0.15, gain: 0.1 * k, hz, hz2: hz * 1.75, type: 'sawtooth', pan }); this.burst({ at: at + i * 0.13, dur: 0.13, gain: 0.2 * k, hz: 1700, hz2: 2600, type: 'bandpass', q: 3, pan, echo: 0.3 }); }
   }
+  /** Glass bursting: a crack, and splinters ringing on the ground. */
+  glass(dist: number, pan = 0) {
+    const at = dist / C, k = 1 / (1 + dist / 420); this.burst({ at, dur: 0.07, gain: 0.7 * k, hz: 5200, type: 'highpass', pan }); this.burst({ at, dur: 0.2, gain: 0.35 * k, hz: 3200, type: 'bandpass', q: 2, pan, echo: 0.3 });
+    for (let i = 0; i < 9; i++) this.tone({ at: at + 0.05 + Math.random() * 0.45, dur: 0.05 + Math.random() * 0.1, gain: 0.05 * k, hz: 3200 + Math.random() * 4200, type: 'triangle', pan });
+  }
+  /** The other animals: each cries in its own way; all of them land or splash alike. */
+  animal(kind: string, what: 'cry' | 'land' | 'splash', dist: number, pan = 0) {
+    const at = dist / C, k = 1 / (1 + dist / 420), cry = (n: number, gap: number, dur: number, hz: number, to: number, type: OscillatorType, gain: number) => { for (let i = 0; i < n; i++) this.tone({ at: at + i * gap, dur, gain: gain * k, hz: hz * (0.95 + Math.random() * 0.1), hz2: hz * to, type, pan }); };
+    if (what === 'splash') { this.burst({ at, dur: 0.5, gain: 0.45 * k, hz: 1500, hz2: 320, type: 'bandpass', pan, attack: 0.02 }); this.burst({ at: at + 0.08, dur: 0.7, gain: 0.2 * k, hz: 3400, hz2: 900, type: 'bandpass', pan }); return; }
+    if (what === 'land') { this.burst({ at, dur: 0.24, gain: 0.5 * k, hz: 300, hz2: 80, brown: true, pan }); this.burst({ at, dur: 0.4, gain: 0.2 * k, hz: 2600, type: 'bandpass', pan }); return; }
+    if (kind === 'jaguar') { cry(4, 0.17, 0.16, 92, 0.72, 'sawtooth', 0.34); for (let i = 0; i < 4; i++) this.burst({ at: at + i * 0.17, dur: 0.16, gain: 0.5 * k, hz: 520, hz2: 260, type: 'bandpass', q: 1.5, pan, echo: 0.4 }); }
+    else if (kind === 'heron') { cry(3, 0.16, 0.13, 330, 0.7, 'sawtooth', 0.15); this.burst({ at, dur: 0.4, gain: 0.22 * k, hz: 1200, type: 'bandpass', q: 3, pan }); }
+    else if (kind === 'tapir') cry(1, 0, 0.55, 1500, 1.5, 'sine', 0.16); else if (kind === 'capybara') cry(3, 0.11, 0.08, 900, 1.6, 'triangle', 0.17); else this.burst({ at, dur: 0.7, gain: 0.5 * k, hz: 240, hz2: 110, brown: true, pan });
+  }
   /** Night vision going on or off: a click, and the whine of the tube. */
   goggles(on: boolean) { this.burst({ dur: 0.04, gain: 0.16, hz: 2300, type: 'bandpass', q: 3 }); if (on) this.tone({ at: 0.03, dur: 0.75, gain: 0.035, hz: 2400, hz2: 9500 }); else this.tone({ at: 0.02, dur: 0.22, gain: 0.025, hz: 6000, hz2: 900 }); }
   /** How loud the train or the pump is, 0 to 1. */

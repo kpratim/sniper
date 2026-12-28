@@ -35,7 +35,7 @@ export const MISSIONS: Record<MapId, Mission> = {
   },
   jungle: {
     id: 'jungle', name: 'Jungle', art: 'jungle', loading: 'Loading the jungle', layout: jungle, night: true, noise: 'Howlers', again: 'Try again from the edge of the rock', finish: 'Hostages safe',
-    lead: 'Night. Six researchers are held in a camp on the far bank of a river. You have night vision and a laser that shows where the bullet will land. Howling monkeys cover the sound of your rifle. In the quiet, one shot alerts all 14 terrorists.',
+    lead: 'Night. Six researchers are held in a camp on the far bank of a river. You have night vision and a laser that shows where the bullet will land. Howling monkeys cover the sound of your rifle. In the quiet, one shot alerts all 20 terrorists. Shoot out the lights, and they notice less.',
     goals: { ridge: 'Press N for night vision. Get to the edge of the rock and lie down', ...calm }, lost,
   },
 };

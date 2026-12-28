@@ -1,10 +1,12 @@
 // The Jungle map as drawn: the ledge, the forest below it, the river, the camp on its bank, and the hills behind.
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, PlaneGeometry, PointLight, Quaternion, Vector3, type Material, type PerspectiveCamera, type Texture } from 'three/webgpu';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, PlaneGeometry, PointLight, Quaternion, Vector3, Vector4, type Material, type PerspectiveCamera, type Texture } from 'three/webgpu';
 import type { Assets } from '../core/assets.ts';
 import { lerp, noise2, rng, smoothstep } from '../core/math.ts';
 import { tsl } from '../core/tsl.ts';
 import { atmos } from '../lighting/atmosphere.ts';
-import { CAMP, FIRE, TREES, bank, jungle, land, shore } from '../maps/jungle.ts';
+import type { Lamps } from '../game/lamps.ts';
+import { LampLight } from './lampLight.ts';
+import { CAMP, FIRE, LAMPS, TREES, bank, jungle, land, shore } from '../maps/jungle.ts';
 import { PERCH, inside } from '../maps/layout.ts';
 import type { Site } from '../maps/site.ts';
 import type { Roost } from '../game/monkeys.ts';
@@ -61,7 +63,8 @@ type Kind = 'giant' | 'mid' | 'palm' | 'fern' | 'broad' | 'bushA' | 'bushB' | 'g
 export class Jungle {
   readonly root = new Group(); readonly drums: Drums;
   /** Plants round Wren, which the scope never shows. */ private close = new Group();
-  private fire = new PointLight(0xff8a3a, 0, 46, 1.6); private lamp = new PointLight(0xffa04a, 26, 20, 1.7);
+  private fire = new PointLight(0xff8a3a, 0, 46, 1.6);
+  /** What glows in each lamp, and the light it gives. */ private lamps: { glow: Group; power: number }[] = []; private light = new LampLight(0xffa04a, 15);
 
   constructor(noise: Texture, scans: Scans, site: Site) {
     const s = surfaces(noise, scans), k = new Kit(), barrels: Barrel[] = [], r = rng(2207), root = this.root;
@@ -117,13 +120,24 @@ export class Jungle {
       if (kind === 'giant') both(giants[lod], barkA, leafA); else if (kind === 'mid') both(mids[lod], barkB, leafB); else if (kind === 'palm') both(palms[Math.min(lod, 1)], barkB, palmM);
       else if (kind === 'fern') to.add(instanced(ferns[Math.min(lod, 1)], fernM, items)); else if (kind === 'broad') to.add(instanced(broads[Math.min(lod, 1)], broadM, items, sh)); else if (kind === 'grass') to.add(instanced(tuft, grassM, items)); else to.add(instanced(bushes[kind][lod], kind === 'bushA' ? leafA : leafB, items));
     }
-    this.fire.position.set(FIRE.x, CAMP + 1.1, FIRE.z); this.lamp.position.set(25 - 8.4 * 0.27, CAMP + 1.7, -623.9); root.add(this.fire, this.lamp);
+    this.fire.position.set(FIRE.x, CAMP + 1.1, FIRE.z); root.add(this.fire);
+    for (const l of LAMPS) {
+      const g = l.w ? k.box('lamp', l.x, l.y - l.h! / 2, l.z, l.w, l.h!, 0.02, [0.85, 0.36, 0.085]) : k.rod('lamp', l.x, l.y - 0.12, l.z, 0.075, 0.24, [5.2, 2.3, 0.55], { seg: 10 }), glow = g.build(s, false), power = l.w ? 36 : 23;
+      this.light.spots.push(new Vector4(l.x, l.y + (l.w ? 0.2 : 0), l.z + (l.w ? 1.2 : 0.25), power)); root.add(glow); this.lamps.push({ glow, power });
+    }
+    root.add(this.light);
   }
 
-  /** Lanterns on poles, a drying line and a few boards. */
+  /** Shows which lamps still burn. A dead one has no strength left. */
+  shine(l: Lamps) { this.lamps.forEach((o, i) => { o.glow.visible = !l.out[i]; this.light.spots[i].w = l.out[i] ? 0 : o.power; }); }
+
+  /** Poles with the frames of their lanterns, and a few boards. */
   private lanterns(k: Kit) {
-    const pole: RGB = [0.1, 0.075, 0.05], glow: RGB = [5.2, 2.3, 0.55]; k.at();
-    for (const [x, z] of [[-24, -610.4], [21.2, -622.6], [31, -600.4]]) { k.bar('wood', [x, CAMP - 0.2, z], [x + 0.06, CAMP + 2.35, z], 0.045, pole, 7); k.bar('wood', [x + 0.05, CAMP + 2.25, z], [x + 0.42, CAMP + 2.32, z], 0.025, pole); k.rod('dark', x + 0.38, CAMP + 1.93, z, 0.07, 0.04, [0.05, 0.05, 0.05]); k.rod('lamp', x + 0.38, CAMP + 1.97, z, 0.05, 0.15, glow, { seg: 10 }); k.rod('dark', x + 0.38, CAMP + 2.12, z, 0.075, 0.05, [0.05, 0.05, 0.05], { top: 0.03 }); }
+    const pole: RGB = [0.1, 0.075, 0.05], iron: RGB = [0.05, 0.05, 0.05]; k.at();
+    for (const { x, y, z, foot } of LAMPS) {
+      if (!foot) continue; const top = y + 0.31; k.bar('wood', [foot.x, foot.y - 0.2, z], [foot.x + 0.04, top, z], 0.045, pole, 7); k.bar('wood', [foot.x + 0.03, top - 0.1, z], [x + 0.05, top - 0.02, z], 0.026, pole);
+      k.rod('dark', x, y - 0.18, z, 0.1, 0.06, iron); k.rod('dark', x, y + 0.12, z, 0.11, 0.08, iron, { top: 0.04 }); k.rod('dark', x, y + 0.2, z, 0.012, 0.1, iron); for (const a of [0.8, 2.4, 3.9, 5.5]) k.bar('dark', [x + Math.cos(a) * 0.088, y - 0.13, z + Math.sin(a) * 0.088], [x + Math.cos(a) * 0.088, y + 0.13, z + Math.sin(a) * 0.088], 0.007, iron, 4);
+    }
     for (const [x, z, t] of [[-4.4, -580.6, 0.4], [-2.6, -580.2, 0.32]]) { k.at(x, CAMP - 0.72, z, t); k.box('wood', 0, 0.05, 0, 0.36, 0.05, 4.6, [0.13, 0.1, 0.065]); } k.at();
   }
 

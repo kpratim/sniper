@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SHIELD } from '../src/game/hostile.ts';
-import { HOSTAGES, TERRORISTS } from '../src/game/mission.ts';
+import { HOSTAGES, crewOf } from '../src/game/mission.ts';
 import { PERCH, inside } from '../src/maps/layout.ts';
 import { jungle } from '../src/maps/jungle.ts';
 import { ship } from '../src/maps/ship.ts';
@@ -15,7 +15,7 @@ const behind = (s: Site, i: number) => { const h = s.map.hostages[i], y = Math.a
 
 describe.each(maps)('%s', (_id, s) => {
   const { map, nav } = s;
-  it('has the same people as the desert, and no vehicles', () => { expect([map.terrorists.length, map.hostages.length]).toEqual([TERRORISTS, HOSTAGES]); expect(map.blocks.filter((b) => /truck|\bcar\b|van|forklift|boat/.test(b.look))).toEqual([]); });
+  it('has the people it should, and no vehicles', () => { expect([map.terrorists.length, map.hostages.length]).toEqual([crewOf(map.id), HOSTAGES]); expect(map.blocks.filter((b) => /truck|\bcar\b|van|forklift|boat/.test(b.look))).toEqual([]); });
   it('has three men who use a hostage as a shield', () => expect(new Set(map.terrorists.map((t) => t.shield).filter((v) => v !== undefined)).size).toBe(3));
   it('stands nobody inside a solid thing or off the edge', () => {
     for (const p of [...map.terrorists, ...map.hostages, ...map.slots]) { const h = s.height(p.x, p.z); expect(map.ground(p.x, p.z), JSON.stringify(p)).not.toBe('water'); expect(map.blocks.filter((b) => b.y < h + 1.7 && b.y + b.h > h + 0.05 && inside(b, p.x, p.z, 0.12)).map((b) => b.look), JSON.stringify(p)).toEqual([]); }

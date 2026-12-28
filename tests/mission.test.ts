@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { STOP_LINE_X } from '../src/world/line.ts';
 import { CRUISE, SIGHT_X, START_X, allStopped, disabled, escaped, newConvoy, stepConvoy } from '../src/game/convoyModel.ts';
-import { HOSTAGES, Halt, Mission, REACTION, TERRORISTS, type Facts } from '../src/game/mission.ts';
+import { HOSTAGES, Halt, Mission, REACTION, TERRORISTS, crewOf, type Facts } from '../src/game/mission.ts';
 
 const base: Facts = { alive: TERRORISTS, convoyInSight: false, stopped: false, truckEscaped: false, playerDead: false, hostageLost: null };
 const run = (m: Mission, seconds: number, f: Partial<Facts>, dt = 0.05) => { const ev = []; for (let i = 0; i < Math.round(seconds / dt); i++) ev.push(...m.update(dt, { ...base, ...f })); return ev; };
 
 describe('mission flow', () => {
-  it('has fourteen terrorists and six hostages', () => expect([TERRORISTS, HOSTAGES]).toEqual([14, 6]));
+  it('has fourteen terrorists and six hostages, and twenty terrorists in the Jungle', () => { expect([TERRORISTS, HOSTAGES]).toEqual([14, 6]); expect((['desert', 'warehouse', 'ship', 'jungle'] as const).map(crewOf)).toEqual([14, 14, 14, 20]); });
   it('stays on the ridge until the convoy shows', () => { const m = new Mission(); run(m, 20, {}); expect(m.act).toBe('ridge'); run(m, 0.1, { convoyInSight: true }); expect(m.act).toBe('convoy'); });
   it('starts the rescue only when every truck has stopped', () => { const m = new Mission(); run(m, 60, { convoyInSight: true }); expect(m.act).toBe('convoy'); run(m, 0.1, { convoyInSight: true, stopped: true }); expect(m.act).toBe('rescue'); });
   it('has no time limit in the rescue', () => { const m = new Mission(); run(m, 1200, { convoyInSight: true, stopped: true, alive: 1 }, 1); expect(m.act).toBe('rescue'); });

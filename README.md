@@ -42,21 +42,25 @@ The last kill of the mission plays as a slow-motion close-up of three to four se
 | Desert | In five trucks on the road | Stops the trucks, hit or miss |
 | Warehouse | In an old storage hall with an open front | Goes unheard while the train passes. Otherwise it alerts everyone |
 | Ship | On the deck of a freighter at anchor | The same, with a pump on board instead of a train |
-| Jungle | In a camp on the far bank of a river, at night | The same, with howling monkeys instead of a train |
+| Jungle | In a camp on the far bank of a river, at night | The same, with howling monkeys instead of a train, 20 terrorists, and lights that can be shot out |
 
 The mission is chosen on the title screen, which loads that map. The browser remembers the choice. Only Desert has vehicles.
 
 ## Rules
 
-- Kill all 14 terrorists. The six hostages have a green outline in the scope.
+- Kill all 14 terrorists, or all 20 on Jungle. The six hostages have a green outline in the scope.
 - Hitting a hostage, or killing one with an explosion, ends the mission at once.
 - Every fuel drum bursts at one hit. On Desert, the drums on the scout truck take the truck with them. On the other maps, a pallet of drums kills those right beside it, takes away the cover it gave and alerts everyone, even under noise. Drums on a shelf set off the ones next to them.
 
 ## Jungle
 
-- **Night vision:** N switches it on and off. People and monkeys are hard to see without it. The green outline of the hostages works both ways.
+- **Night vision:** N switches it on and off. People and animals are hard to see without it. The green outline of the hostages works both ways.
 - **Laser:** in the scope, a red dot shows where the bullet lands, up to 670 m away, and the distance is shown beside it. There is no need to aim higher for distance.
 - **Monkeys:** eight howler monkeys sit in the trees by the camp. They can be shot, and this is a goal, not a rule: the mission can be won without it. The others jump away. A monkey shot while they howl makes the howling go on for 6 s more. A shot in the quiet still alerts everyone.
+- **Other animals:** four capybaras, a tapir and a jaguar on the bank, three caimans in the river and three herons in the shallows. All can be shot. A bullet landing near them makes them run, dive or fly up. They change nothing in the mission, and the result screen counts them.
+- **How the animals are made:** no model files. When the jungle loads, `src/models/beasts.ts` sculpts each animal from bones, muscles and skin, with hair, scales or feathers, on up to three other threads. `src/world/animals.ts` and `monkeys.ts` move them: feet stay where they are set down, animals graze and look round, and a shot one goes limp. A bullet is tested against the head where it is drawn, also while grazing. Hair is drawn only when an animal is large in the picture.
+- **Lights:** seven lanterns and two lit windows can be shot out. Where no other light reaches, a falling man is then noticed only from 8 m away instead of 22 m. The shot itself is heard like any other, so wait for the monkeys to howl. The camp fire cannot be put out.
+- **Twenty men:** six more than elsewhere, but each hits Wren less often, so that together they are as dangerous as the 14 on the other maps.
 
 ## Levels
 
@@ -129,6 +133,11 @@ Saved evidence (`deadroad.clues`) and the story (`deadroad.story`) are kept in t
 | `BURST` | `src/game/drums.ts` | How hard fuel drums burst on all maps but Desert, and how far they set each other off |
 | `LASER` | `src/game/ballistics.ts` | How far the laser sets the sight, m |
 | `FRIGHT` | `src/game/monkeys.ts` | What scares the monkeys, how long they howl when one is shot, and how big a target they are |
+| `GAITS` | `src/world/animals.ts` | Length of a stride, how high feet are lifted, how much the back bends at a run, how deep the head goes to graze |
+| `LAYERS` | `src/materials/furMaterial.ts` | How many layers the hair is drawn in: more is thicker and slower |
+| `KINDS` | `src/game/animals.ts` | How fast each other animal is, what scares it, and how big a target it is |
+| `LAMP` | `src/game/lamps.ts` | How big a target a lantern is, how far lights reach, and how far a fall is noticed in the dark |
+| `CAMP_CREW` | `src/game/mission.ts` | Number of terrorists on Jungle. `src/maps/jungle.ts` must have as many positions |
 
 Loudness of the train, the pump, the howling, the night insects, the sea, the sea wind, the hall echo and the low tone of danger: `PLACE` in `src/audio/audio.ts`.
 
@@ -138,7 +147,7 @@ Loudness of the train, the pump, the howling, the night insects, the sea, the se
 |---|---|
 | `src/game` | Ballistics, hit zones, convoy, people's behaviour, threat model, who notices what before the alarm (`notice.ts`), the special men (`roles.ts`), evidence carried between missions (`clues.ts`), chapters, story pages and the ledger (`story.ts`), levels, goals and best results (`goals.ts`), mission state, who a shot can hurt, falling bodies, kill camera |
 | `src/maps` | Warehouse, Ship and Jungle: mission texts, solid blocks, positions of people, paths, what stops a bullet |
-| `src/world` | Desert terrain, rocks and plants, sky, ruin, power line; how the warehouse and the ship are drawn; fuel drums that burst (`drums.ts`); the jungle and its plants (`jungle.ts`, `plants.ts`), monkeys and laser |
+| `src/world` | Desert terrain, rocks and plants, sky, ruin, power line; how the warehouse and the ship are drawn; fuel drums that burst (`drums.ts`); the jungle and its plants (`jungle.ts`, `plants.ts`), monkeys, other animals (`animals.ts`) and laser |
 | `src/models` | Trucks, people, rifle, poses |
 | `src/materials` | Terrain, truck paint, cloth and scan shaders; steel, concrete, wood, ground and sea (`buildMaterial.ts`) |
 | `src/lighting` | Sun and shadow cascades, time of day per map (`mood.ts`), night sky (`night.ts`), haze, temporal upscaling, colour grade |

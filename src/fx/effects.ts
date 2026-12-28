@@ -118,6 +118,12 @@ export class Effects {
     }
   }
   private campT = 0;
+  /** A lantern shot to pieces: glass, sparks, and a last lick of burning oil. */
+  lampOut(p: Vector3) {
+    this.chips(p); this.chips(p); this.sparks.burst(p, new Vector3(0, -1, 0), 10);
+    for (let i = 0; i < 12; i++) this.particles.add({ x: p.x + R(-0.08, 0.08), y: p.y + R(-0.1, 0.1), z: p.z + R(-0.08, 0.08), vx: R(-0.9, 0.9), vy: R(-0.4, 1.4), vz: R(-0.9, 0.9), life: R(0.25, 0.7), size: R(0.08, 0.2), grow: 0.15, alpha: 0.9, r: 0.06, g: 0.04, b: 0.03, heat: R(0.8, 1.1), cool: 1, drag: 1.2, rise: -1.5, windage: 0.2, fadeIn: 0.02, spin: 1 });
+    for (let i = 0; i < 4; i++) this.particles.add({ x: p.x, y: p.y, z: p.z, vx: R(-0.2, 0.2), vy: R(0.3, 0.8), vz: R(-0.2, 0.2), life: R(1.5, 3), size: R(0.12, 0.22), grow: 0.3, alpha: 0.3, r: 0.1, g: 0.095, b: 0.09, drag: 0.6, rise: 0.5, fadeIn: 0.1, spin: 0.4 });
+  }
   /** Bits of plastic and glass off a radio being beaten. */
   chips(p: Vector3) { for (let i = 0; i < 9; i++) this.particles.add({ x: p.x + R(-0.12, 0.12), y: p.y, z: p.z, vx: R(-1.6, 1.6), vy: R(0.8, 2.8), vz: R(-1.2, 1.2), life: R(0.5, 1), size: R(0.012, 0.03), grow: 0, alpha: 1, r: 0.07, g: 0.075, b: 0.05, drag: 0.5, rise: -9, windage: 0, fadeIn: 0.001 }); }
 

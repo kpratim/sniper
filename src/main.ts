@@ -6,6 +6,7 @@ import { Input } from './core/input.ts';
 import { Effects } from './fx/effects.ts';
 import { Particles } from './fx/particles.ts';
 import { afterMission, readClues } from './game/clues.ts';
+import { loadZoo } from './models/puppet.ts';
 import { Game } from './game/game.ts';
 import { LEVELS, award, isLevel, readBests, type Level } from './game/goals.ts';
 import { FIRST } from './game/player.ts';
@@ -44,6 +45,8 @@ async function boot() {
   renderer.shadowMap.enabled = true;
   document.getElementById('app')!.append(renderer.domElement);
   ui.loading(brief.loading);
+  // Animals are sculpted on other threads while everything else loads.
+  const taming = brief.night ? loadZoo() : Promise.resolve(null); taming.catch(() => undefined);
   await loadPanorama(map);
   const scene = new Scene(), camera = new PerspectiveCamera(50, 16 / 9, 0.12, 14500);
   const sun = new Sun(scene, QUALITY[quality].shadow), world = new World(scene, renderer, map, sun), assets = new Assets(renderer), audio = new Audio(map);
@@ -56,7 +59,7 @@ async function boot() {
   const fx = new Effects(atlas, world.noise, !world.site || !!brief.night); scene.add(fx.root); if (world.mood) { fx.dust = world.mood.dust; fx.dusty = world.mood.dusty; }
   const post = new Post(renderer, scene, camera, quality, map, people.marks);
   const input = new Input(renderer.domElement);
-  const game = new Game(scene, world, sun, post.u, fx, audio, ui, trucks, people, brief); game.clues = ui.clues;
+  const game = new Game(scene, world, sun, post.u, fx, audio, ui, trucks, people, brief, await taming); game.clues = ui.clues;
   const setLevel = (l: Level) => { ui.level = l; game.level = LEVELS[l]; post.u.solid.value = LEVELS[l].through ? 0 : 1; }; setLevel(ui.level);
 
   let size: [number, number] | null = null, mode: Mode = 'menu', scopedWas: boolean | null = null, fovWas = 0;
@@ -144,6 +147,7 @@ async function boot() {
   ui.loading('Warming up shaders');
   resize();
   const there = world.site ? new Vector3(0, 1 + heightAt(2, -613), -613) : new Vector3(330, heightAt(330, -612) + 1, -612);
+  game.warm(true);
   for (const near of [0.12, 250]) {
     if (near < 1) look(0, 3, 9, 0, 0, -100); else look(0, 1, -6, there.x, 1, there.z, 4, 250);
     if (!world.site) { fx.explosion(0, heightAt(0, -30), -30, 0.4); fx.explosion(330, heightAt(330, -612), -612, 0.4); } fx.tracer(new Vector3(0, 40, -20), new Vector3(0, 40, -600));
@@ -152,7 +156,7 @@ async function boot() {
     // The kill camera is the only view that shows fighters at full detail, so their first use is here.
     for (let i = 0; i < 4; i++) { [...game.hostiles, ...game.hostages].forEach((h) => h.rig.setLod(near > 1 ? 2 : i < 2 ? 0 : 1)); render(1 / 60); await new Promise((r) => setTimeout(r, 0)); }
   }
-  warming = false; fx.reset(); if (telling) { title(); ui.inStory = true; ui.storyPage(); ui.ready(); } else title();
+  warming = false; game.warm(false); fx.reset(); if (telling) { title(); ui.inStory = true; ui.storyPage(); ui.ready(); } else title();
 
   let last = performance.now();
   const stats = { n: 0, sum: 0, worst: 0 };

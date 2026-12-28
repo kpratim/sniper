@@ -128,7 +128,7 @@ The game reads these lines from `src/game/script.ts`; keep the two in step.
 
 ## Warehouse and Ship
 
-The same people and rules, without vehicles. Every mission has 14 terrorists and six hostages.
+The same people and rules, without vehicles. Both missions have 14 terrorists and six hostages.
 
 | | Warehouse | Ship |
 |---|---|---|
@@ -156,25 +156,31 @@ The same people and rules, without vehicles. Every mission has 14 terrorists and
 
 ## Jungle (outside the story)
 
-A single mission at night, not part of the ledger. The rules are those of Warehouse and Ship: 14 terrorists, six hostages, the same three acts.
+A single mission at night, not part of the ledger. The rules are those of Warehouse and Ship, but with 20 terrorists: six hostages, the same three acts.
 
 | | Jungle |
 |---|---|
 | Hostages | Six researchers, held in a camp |
 | Place | The far bank of a river, 600 m away. Huts, a watchtower, stacks of logs, a camp fire |
 | Wren | On a rock above the river, with night vision and a laser on the rifle |
-| Light | Moon and stars, the fire, one lamp |
+| Light | Moon and stars, the fire, seven lanterns, two lit windows |
+| Animals | Monkeys in the trees; capybaras, a tapir and a jaguar on the bank; caimans and herons in the river |
 | Sound | Night insects. Howler monkeys cover a shot, 12 s in every 37 s |
 
 - The bullet lands on the red dot of the laser, up to 670 m away.
 - Eight monkeys sit in the trees. Shooting one while they howl adds 6 s of howling. In the quiet the shot is heard like any other.
+- Lanterns and windows go out when hit. In the dark, a falling man is noticed only from close by.
+- The other animals flee from bullets and can be shot. They change nothing in the mission.
 
 New lines, all from Oda:
 
 - "You won't see much out there. Press N for your night vision."
 - "The laser is on. The bullet goes where the red dot is."
 - "Hear the howler monkeys? While they howl, nobody will hear your rifle."
+- "There's the camp. Twenty of them, and they don't know you're there."
 - "That was a monkey, Kite. The rest will be loud for a while."
+- "That was an animal, Kite. The men are in the camp."
+- "Light out. In the dark they have to be close to see a man fall."
 
 ## The last man (Ship)
 

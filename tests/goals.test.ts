@@ -3,7 +3,7 @@ import type { Stats } from '../src/game/game.ts';
 import { GOALS, LEVELS, accuracy, award, clock, isLevel, noBests, readBests, type Level } from '../src/game/goals.ts';
 import { RESCUE, Threat } from '../src/game/threat.ts';
 
-const stats = (s: Partial<Stats> = {}): Stats => ({ time: 200, shots: 20, hits: 14, heads: 0, longest: 600, saved: 6, quiet: 0, clue: null, search: null, wounds: 2, stopped: 0, sniped: 1, monkeys: 0, ...s });
+const stats = (s: Partial<Stats> = {}): Stats => ({ time: 200, shots: 20, hits: 14, heads: 0, longest: 600, saved: 6, quiet: 0, clue: null, search: null, wounds: 2, stopped: 0, sniped: 1, monkeys: 0, animals: 0, lamps: 0, ...s });
 const met = (map: keyof typeof GOALS, s: Partial<Stats>) => GOALS[map].filter((g) => g.met(stats(s))).map((g) => g.id);
 
 describe('levels', () => {

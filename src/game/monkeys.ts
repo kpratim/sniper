@@ -10,14 +10,14 @@ export const FRIGHT = { near: 9, more: 6, r: { body: 0.24, head: 0.17 } } as con
 /** A place on a limb. `hang`: under it, by one arm. */
 export interface Roost extends P3 { tree: number; hang: boolean }
 export type Mood = 'rest' | 'leap' | 'fall' | 'dead';
-export interface Monkey { id: number; mood: Mood; roost: number; /** Middle of the hips. */ p: P3; v: P3; /** Direction it faces, 0 toward Wren. */ yaw: number; /** Lean forward while falling, in radians. */ turn: number; spin: number; /** Seconds in this mood, and how long it lasts. */ t: number; span: number; from: P3; /** 0 sitting, 1 hanging. */ hang: number; size: number }
+export interface Monkey { id: number; mood: Mood; roost: number; /** Middle of the hips. */ p: P3; v: P3; /** Direction it faces, 0 toward Wren. */ yaw: number; /** Lean forward while falling, in radians. */ turn: number; spin: number; /** Seconds in this mood, and how long it lasts. */ t: number; span: number; from: P3; /** 0 sitting, 1 hanging. */ hang: number; size: number; /** Middle of the head as it is drawn. */ face?: P3 }
 
 /** Where the hips are at a roost. */
 export const seat = (r: Roost): P3 => ({ x: r.x, y: r.y + (r.hang ? -1.02 : 0.24), z: r.z });
 /** Middle of the chest and of the head. */
 export function shape(m: Monkey): { body: P3; head: P3 } {
   const c = Math.cos(m.turn), s = Math.sin(m.turn), n = Math.sin(m.yaw), k = Math.cos(m.yaw), at = (y: number, z: number): P3 => { const f = (y * s + z * c) * m.size; return { x: m.p.x + f * n, y: m.p.y + (y * c - z * s) * m.size, z: m.p.z + f * k }; };
-  return { body: at(0.2, 0.04), head: at(0.58, 0.12) };
+  return { body: at(0.2, 0.04), head: m.face ?? at(0.54, 0.13) };
 }
 
 export class Troop {

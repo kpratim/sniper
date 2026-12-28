@@ -55,8 +55,8 @@ export class Notice {
   longer(s: number) { if (!this.covered) return; const n = Math.floor((this.time - NOISE.first) / (NOISE.loud + NOISE.quiet)); this.time = Math.max(NOISE.first + n * (NOISE.loud + NOISE.quiet), this.time - s); }
   /** Something blew up. No noise covers that. */
   blast() { this.alarm ??= 'shot'; }
-  /** A man was hit at `p` and dropped. Returns those who saw. */
-  fell(id: number, p: P3, eyes: Eyes[], clear: Clear) { this.witnesses.delete(id); return this.each(eyes.filter((e) => e.id !== id), (e) => (sees(e, p, NOTICE.fall, clear) ? p : undefined)); }
+  /** A man was hit at `p` and dropped. Returns those who saw, from no more than `reach` metres. */
+  fell(id: number, p: P3, eyes: Eyes[], clear: Clear, reach = NOTICE.fall) { this.witnesses.delete(id); return this.each(eyes.filter((e) => e.id !== id), (e) => (sees(e, p, reach, clear) ? p : undefined)); }
   /** A bullet landed at `p`. Returns those it was too close to. */
   missed(p: P3, eyes: Eyes[]) { return this.each(eyes, (e) => (Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z) < NOTICE.miss ? p : undefined)); }
   /** A man was hit and lives. */

@@ -19,7 +19,7 @@ import { SIGHT_X, allStopped, escaped } from './convoyModel.ts';
 import { Fleet } from './fleet.ts';
 import { segBox } from './hits.ts';
 import { Hostile, type Battlefield, type Part } from './hostile.ts';
-import { HOSTAGES, Halt, Mission, TERRORISTS, type Act, type LoseReason } from './mission.ts';
+import { HOSTAGES, Halt, Mission, TERRORISTS, crewOf, type Act, type LoseReason } from './mission.ts';
 import { FIRST, HANDLING, MAG, Player } from './player.ts';
 import { airtime, line, speaker, type LineId } from './script.ts';
 import { dread } from './story.ts';
@@ -32,12 +32,16 @@ import { Evidence, HUNT, MARKSMAN, STARE, OFFICER, WORK, searchTime, snipeChance
 import { LEVELS, type Rules } from './goals.ts';
 import { RESCUE, Threat } from './threat.ts';
 import { atmos } from '../lighting/atmosphere.ts';
-import { CAMP, FIRE } from '../maps/jungle.ts';
+import { CAMP, FIRE, HOMES, LAMPS, WADES, bank } from '../maps/jungle.ts';
 import { FRIGHT, Troop, type Monkey } from './monkeys.ts';
 import { MonkeyView } from '../world/monkeys.ts';
+import { WildView } from '../world/animals.ts';
+import type { Zoo } from '../models/puppet.ts';
+import { Wild, type Beast } from './animals.ts';
+import { LAMP, Lamps } from './lamps.ts';
 import { Laser } from '../world/laser.ts';
 
-export interface Stats { time: number; shots: number; hits: number; heads: number; longest: number; saved: number; /** Killed before the alarm. */ quiet: number; /** What became of the ledger or the radio, on a map that has one. */ clue: Evidence['fate']; /** Seconds it took to find the Broker among the crew, 0 if he fell before anyone had to look, null if he is not here. */ search: number | null; /** Times Wren was hit. */ wounds: number; /** Men who had seen something and fell before they could shout. */ stopped: number; /** Shots the marksman fired. */ sniped: number; /** Monkeys shot, on the map that has them. */ monkeys: number }
+export interface Stats { time: number; shots: number; hits: number; heads: number; longest: number; saved: number; /** Killed before the alarm. */ quiet: number; /** What became of the ledger or the radio, on a map that has one. */ clue: Evidence['fate']; /** Seconds it took to find the Broker among the crew, 0 if he fell before anyone had to look, null if he is not here. */ search: number | null; /** Times Wren was hit. */ wounds: number; /** Men who had seen something and fell before they could shout. */ stopped: number; /** Shots the marksman fired. */ sniped: number; /** Monkeys, other animals, and lamps shot, on the map that has them. */ monkeys: number; animals: number; lamps: number }
 /** `spent`: has already gone through a terrorist, so it can no longer hurt a hostage. */
 interface Bullet { s: Shot; from: Vector3; energy: number; age: number; seen: Set<object>; spent: boolean; /** Metres since the last puff of wake. */ trail: number }
 interface Pending { t: number; run: () => void }
@@ -65,7 +69,7 @@ export class Game {
   /** Terrorists, hostages, and both together. */ readonly hostiles: Hostile[] = []; readonly hostages: Hostile[] = []; private people: Hostile[] = [];
   readonly threat = new Threat();
   /** What the terrorists have noticed before the alarm. Not used on the desert, where the first shot stops the trucks. */ notice = new Notice();
-  stats: Stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0, quiet: 0, clue: null, search: null, wounds: 0, stopped: 0, sniped: 0, monkeys: 0 };
+  stats: Stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0, quiet: 0, clue: null, search: null, wounds: 0, stopped: 0, sniped: 0, monkeys: 0, animals: 0, lamps: 0 };
   /** Which aids the scope gives, and how well they shoot. */ level: Rules = LEVELS.normal;
   /** What Wren brought home from earlier missions. */ clues = readClues(null);
   /** The ledger or the radio, if this map has one, and the thing itself. */ private evidence: Evidence | null = null; private paper: Mesh | null = null;
@@ -86,17 +90,21 @@ export class Game {
   /** A shot asked for just before the rifle was ready. */ private queued = false;
   /** Night vision: whether Wren has it on, and how far it has come on, 0 to 1. */ goggles = false; private tube = 0;
   /** Metres to whatever the laser points at, null for the sky or on a map without it. */ range: number | null = null; private laser: Laser | null = null;
-  readonly troop: Troop | null = null; private monkeys: MonkeyView | null = null;
+  readonly troop: Troop | null = null; private monkeys: MonkeyView | null = null; readonly wild: Wild | null = null; private beasts: WildView | null = null; readonly lamps: Lamps | null = null;
   /** Solid things on this map, if it has no trucks. */ get site() { return this.world.site; }
   /** Everyone killed in the current step. */ private struck: { h: Hostile; shove: Shove | null }[] = [];
 
 
-  constructor(private scene: Scene, private world: World, private sun: Sun, private post: any, readonly fx: Effects, private audio: Audio, private ui: Ui, trucks: TruckKit | null, kit: PeopleKit, readonly brief: Brief) {
+  constructor(private scene: Scene, private world: World, private sun: Sun, private post: any, readonly fx: Effects, private audio: Audio, private ui: Ui, trucks: TruckKit | null, kit: PeopleKit, readonly brief: Brief, zoo: Zoo | null = null) {
     const site = world.site, map = site?.map;
     this.player = new Player(kit, world.blockers); if (map) this.player.limits = map.limits; scene.add(this.player.fig.rig);
     this.player.onStep = (run) => { audio.step(run); if (run) fx.kick(this.player.pos.x, this.player.pos.z, 0.1, 0, 0, 0.14, 0.7); };
     if (brief.night) { this.laser = new Laser(this.player.fig.gun); scene.add(this.laser.beam); }
-    if (world.roosts) { this.troop = new Troop(world.roosts); this.monkeys = new MonkeyView(this.troop, world.noise); scene.add(this.monkeys.root); this.troop.onSound = (kind, p) => audio.monkey(kind, Math.hypot(p.x - this.player.pos.x, p.z - this.player.pos.z), this.pan(p.x, p.z)); }
+    if (world.roosts && zoo) { this.troop = new Troop(world.roosts); this.monkeys = new MonkeyView(this.troop, zoo); scene.add(this.monkeys.root); this.troop.onSound = (kind, p) => audio.monkey(kind, Math.hypot(p.x - this.player.pos.x, p.z - this.player.pos.z), this.pan(p.x, p.z)); }
+    if (world.jungle) {
+      this.lamps = new Lamps(LAMPS, FIRE); this.wild = new Wild(HOMES, WADES, bank); this.beasts = new WildView(this.wild, zoo!, heightAt); scene.add(this.beasts.root);
+      this.wild.onSound = (what, b) => { audio.animal(b.kind, what, Math.hypot(b.p.x - this.player.pos.x, b.p.z - this.player.pos.z), this.pan(b.p.x, b.p.z)); if (what === 'splash') fx.impact(new Vector3(b.p.x, 0.02, b.p.z), 'water', new Vector3(0, -1, 0), 0.8); };
+    }
     this.fleet = new Fleet(scene, trucks, world.noise, fx);
     this.fleet.onExplode = (i, x, y, z, p) => this.truckBlown(i, x, y, z, p);
     let n = 0;
@@ -116,7 +124,7 @@ export class Game {
       map.hostages.forEach((post, i) => this.hostages.push(new Hostile(kit, i, -1, [0, 0, 0], { post, captive: true })));
       map.terrorists.forEach((post, i) => { const h = new Hostile(kit, i, -1, [0, 0, 0], { post }); this.hostiles.push(h); if (post.shield !== undefined) h.hold(this.hostages[post.shield]); });
     }
-    if (this.hostiles.length !== TERRORISTS || this.hostages.length !== HOSTAGES) throw new Error(`built ${this.hostiles.length} terrorists and ${this.hostages.length} hostages`);
+    if (this.hostiles.length !== crewOf(brief.id) || this.hostages.length !== HOSTAGES) throw new Error(`built ${this.hostiles.length} terrorists and ${this.hostages.length} hostages`);
     this.people = [...this.hostiles, ...this.hostages];
     if (CLUE_FROM[brief.id]) { this.paper = kit.prop(map ? 'radio' : 'book', 0); this.paper.receiveShadow = true; scene.add(this.paper); }
     this.bf = { stunned: false, headless: false, order: () => this.order(), glint: (h) => this.glint(h), snipe: (m, d) => this.snipe(m, d), evidence: null, fleet: this.fleet, site, scene, player: new Vector3(), alert: false, located: false, taken: new Set(), fire: (m, d) => this.incoming(m, d), dust: (x, z, s) => fx.kick(x, z, s, 0, 0, 0.3, 1.6) };
@@ -128,10 +136,10 @@ export class Game {
   /** Starts over: from the beginning, or already on the crest with the convoy coming into view. */
   restart(onCrest: boolean) {
     this.cine.cancel(); this.ui.cinema(false); this.audio.setNear(false); this.fx.glare = 1;
-    this.fx.reset(); this.world.drums?.reset(); this.troop?.reset(); if (!onCrest) { this.goggles = false; this.post.night.value = this.tube = 0; } this.range = null; this.bullets = []; this.later = []; this.bf.taken.clear(); this.said.clear();
+    this.fx.reset(); this.world.drums?.reset(); this.troop?.reset(); this.wild?.reset(); if (this.lamps) { this.lamps.reset(); this.world.jungle!.shine(this.lamps); } if (!onCrest) { this.goggles = false; this.post.night.value = this.tube = 0; } this.range = null; this.bullets = []; this.later = []; this.bf.taken.clear(); this.said.clear();
     this.mission = new Mission(); this.halt = new Halt(); this.hostageLost = null; this.veil = 0;
-    this.stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0, quiet: 0, clue: null, search: null, wounds: 0, stopped: 0, sniped: 0, monkeys: 0 }; this.notice = new Notice(); this.layEvidence(); this.watched = false; this.watchT = 0;
-    this.stoppedAt = Infinity; this.clock = 0; this.endT = -1; this.ended = false; this.threat.focus = 0.03; this.threat.aim = this.level.aim; this.rolling = this.watching = false;
+    this.stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0, quiet: 0, clue: null, search: null, wounds: 0, stopped: 0, sniped: 0, monkeys: 0, animals: 0, lamps: 0 }; this.notice = new Notice(); this.layEvidence(); this.watched = false; this.watchT = 0;
+    this.stoppedAt = Infinity; this.clock = 0; this.endT = -1; this.ended = false; this.threat.focus = 0.03; this.threat.aim = (this.level.aim * TERRORISTS) / this.hostiles.length; /* more men, each a worse shot: together they are as dangerous as on the other maps */ this.rolling = this.watching = false;
     this.fleet.reset(onCrest ? SIGHT_X + 4 : undefined);
     this.bf.alert = this.bf.located = this.bf.stunned = this.bf.headless = false; this.stun = 0; this.trainAt = -1; this.fx.glint(null, 0); this.hunt = -1; this.talk = []; this.air = this.met = this.stare = 0; this.audio.setTension(0);
     const begin = this.world.site?.map.start ?? [4, 24]; this.player.reset(onCrest ? FIRST : new Vector3(begin[0], 0, begin[1]), onCrest); this.bf.player.copy(this.player.pos);
@@ -165,6 +173,7 @@ export class Game {
         if (!known) this.say('spotter', aboard ? 19 : this.site ? 12.4 + (dark && dark + 4.4) : 8.4);
       }
     }
+    if (act === 'rescue') this.wild?.scare({ x: 0, z: -580 }, 70); // the shouting and the shooting
     if (act === 'rescue' && this.hunt < 0) {
       this.later = this.later.filter((l) => l.t <= 0);
       this.say(this.notice.alarm === 'seen' ? 'spotted' : 'stopped', 0.6); this.say('green', 4); this.say('shield', 11); this.ui.objective(this.brief.goals.rescue!);
@@ -276,11 +285,13 @@ export class Game {
   private clear = (a: Shot['pos'], b: Shot['pos']) => this.site!.clear(a, b);
   private saw(ids: number[]) { for (const i of ids) this.hostiles[i].notice(this.notice.witnesses.get(i)!.at); if (ids.length) this.say('seen', 0.1); }
   private dropped(h: Hostile) {
-    this.stats.quiet++; if (this.notice.witnesses.has(h.index)) this.stats.stopped++; const ids = this.notice.fell(h.index, h.chest(new Vector3()), this.eyes(), this.clear); this.saw(ids);
+    this.stats.quiet++; if (this.notice.witnesses.has(h.index)) this.stats.stopped++; const ids = this.notice.fell(h.index, h.chest(new Vector3()), this.eyes(), this.clear, this.sight(h)); this.saw(ids);
     if (!this.notice.witnesses.size) this.say('unheard', 0.9);
   }
+  /** How far away it is noticed when this man falls: less where the lamps are out. */
+  private sight(h: Hostile) { return this.lamps?.dark(h.pos) ? LAMP.dim : NOTICE.fall; }
   /** Who would see it if this man fell now. */
-  watchers(h: Hostile): number[] { const at = h.chest(new Vector3()); return this.eyes().filter((o) => o.id !== h.index && sees(o, at, NOTICE.fall, this.clear)).map((o) => o.id); }
+  watchers(h: Hostile): number[] { const at = h.chest(new Vector3()), reach = this.sight(h); return this.eyes().filter((o) => o.id !== h.index && sees(o, at, reach, this.clear)).map((o) => o.id); }
   /** Whether another man would see it if the man in the crosshair fell. */ watched = false; private watchT = 0;
   private lookOut(dt: number) {
     if ((this.watchT -= dt) > 0) return; this.watchT = 0.1; this.watched = false; const p = this.player; if (!this.quiet || !p.scoped) return;
@@ -324,19 +335,27 @@ export class Game {
     return true;
   }
 
-  /** What the laser rests on: a person, a monkey, something solid or the ground. */
+  /** What the laser rests on: a person, an animal, a lamp, something solid or the ground. */
   private measure() {
     const p = this.player, { yaw, pitch } = p.aim, eye = p.eye(new Vector3()), dir = new Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)), at = (d: number) => eye.clone().addScaledVector(dir, d), a = at(60); let far = 1500;
     for (let d = 60; d < far; ) { const v = at(d), gap = v.y - heightAt(v.x, v.z); if (gap <= 0) { let lo = d - 25, hi = d; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2, w = at(m); if (w.y < heightAt(w.x, w.z)) hi = m; else lo = m; } far = hi; break; } d += clamp(gap, 0.6, 25); }
     const open = far >= 1500, near = (t: number, from: number, to: number) => { if (t >= 0) far = Math.min(far, from + (to - from) * t); };
     for (const h of this.people) { if (!h.alive) continue; const d = h.chest(_a).distanceTo(eye); if (d < far + 3) near(h.test(at(d - 3), at(d + 3))?.t ?? -1, d - 3, d + 3); }
-    const b = at(Math.min(far, 800)), len = Math.min(far, 800); near(this.world.site?.strike(a, b)?.t ?? -1, 60, len); near(this.troop?.test(a, b)?.t ?? -1, 60, len);
+    const b = at(Math.min(far, 800)), len = Math.min(far, 800); near(this.world.site?.strike(a, b)?.t ?? -1, 60, len); near(this.troop?.test(a, b)?.t ?? -1, 60, len); near(this.wild?.test(a, b)?.t ?? -1, 60, len); near(this.lamps?.test(a, b)?.t ?? -1, 60, len);
     this.range = open && far >= 1500 ? null : far * Math.cos(pitch);
   }
 
   /** A bullet through a monkey. While they howl, the others get louder over it. */
   private monkeyShot(m: Monkey, v: Vector3, dir: Vector3, dist: number) {
     this.stats.hits++; this.stats.monkeys++; this.ui.hit(true); this.audio.confirm(); this.audio.impact(dist, 'cloth'); this.fx.impact(v, 'cloth', dir, 0.4); this.fx.blood.strike(v, dir, 0.5); this.troop!.shot(m, dir); if (this.quiet) this.notice.longer(FRIGHT.more); this.say('monkey', 1);
+  }
+
+  private beastShot(o: Beast, v: Vector3, dir: Vector3, dist: number) {
+    this.stats.hits++; this.stats.animals++; this.ui.hit(true); this.audio.confirm(); this.audio.impact(dist, 'cloth'); this.fx.impact(v, 'cloth', dir, 0.4); this.fx.blood.strike(v, dir, 0.5); this.wild!.shot(o, dir); this.say('beast', 1);
+  }
+  /** A lamp goes out. The men take it for a lamp that failed; what they hear of the shot is another matter. */
+  private lampShot(i: number, v: Vector3, dist: number) {
+    this.stats.hits++; this.stats.lamps++; this.lamps!.break(i); this.world.jungle!.shine(this.lamps!); this.ui.hit(true); this.fx.lampOut(v); this.audio.glass(dist, this.pan(v.x, v.z)); if (this.quiet) this.say('dark', 1);
   }
 
   private stepBullet(b: Bullet, dt: number): boolean {
@@ -376,11 +395,13 @@ export class Game {
         } });
       } });
       const ape = this.troop?.test(p, q); if (ape) hits.push({ t: ape.t, go: () => { b.energy = 0; const v = at(ape.t); this.monkeyShot(ape.m, v, dir, dist(v)); } });
+      const beast = this.wild?.test(p, q); if (beast) hits.push({ t: beast.t, go: () => { b.energy = 0; const v = at(beast.t); this.beastShot(beast.b, v, dir, dist(v)); } });
+      const lamp = this.lamps?.test(p, q); if (lamp) hits.push({ t: lamp.t, go: () => { b.energy = 0; this.lampShot(lamp.i, at(lamp.t), dist(at(lamp.t))); } });
       const site = this.world.site, wall = site?.strike(p, q);
       if (wall) hits.push({ t: wall.t, go: () => {
         const w = at(wall.t), hard = wall.block.hard, fuel = b.energy > 0.3 ? this.world.drums!.struck(wall.block, w, dir) : null; b.energy = 0; this.fx.impact(w, hard, dir); this.audio.impact(dist(w), hard);
         if (fuel) { this.stats.hits++; this.ui.hit(false); this.drumsBlown(fuel); return; }
-        this.scare(w, b.spent);
+        this.scare(w, b.spent); if (wall.block.look === 'fire') { this.fx.sparks.burst(w, new Vector3(0, -1, 0), 22); this.fx.sparks.burst(w, new Vector3(0.3, -1, 0), 14); }
         if (hard === 'metal') this.fx.holes.mark(this.world.root, w, new Vector3(wall.n.x, wall.n.y, wall.n.z));
       } });
       const rz = roadZ(RUIN_X) - 15, t = site ? -1 : segBox(p, q, [RUIN_X - 13, -5, rz - 4.8], [RUIN_X + 8, heightAt(RUIN_X, rz) + 2.6, rz + 5]); if (t >= 0) hits.push({ t, go: () => { b.energy = 0; this.fx.impact(at(t), 'rock', dir); } });
@@ -397,7 +418,7 @@ export class Game {
   }
 
   /** A bullet has landed. One that went through a man first upsets nobody: they notice him. */
-  private scare(p: Vector3, spent = true) { this.troop?.scare(p); for (const h of this.people) h.shotNear(p.x, p.z); if (!spent && this.quiet) this.saw(this.notice.missed(p, this.eyes())); }
+  private scare(p: Vector3, spent = true) { this.troop?.scare(p); this.wild?.scare(p); for (const h of this.people) h.shotNear(p.x, p.z); if (!spent && this.quiet) this.saw(this.notice.missed(p, this.eyes())); }
 
   /** A terrorist has fired toward Wren: outcome is decided by the threat model, then shown. */
   private incoming(muzzle: Vector3, dir: Vector3) {
@@ -431,8 +452,11 @@ export class Game {
   private scopeAt = 0; private wasScope = false;
 
   /** Monkeys, laser and night vision: also while the kill camera runs. */
+  /** Shows all animals at every level of detail while the graphics card is prepared. */
+  warm(on: boolean) { this.monkeys?.warm(on); this.beasts?.warm(on); }
   private dark(dt: number, cam: PerspectiveCamera) {
-    if (this.troop) { this.troop.update(dt, heightAt); this.monkeys!.update((this.apes += dt)); }
+    if (this.troop) { this.troop.update(dt, heightAt); this.monkeys!.update((this.apes += dt), cam); }
+    if (this.wild) { this.wild.update(dt, heightAt); this.beasts!.update(this.apes, cam); }
     if (this.world.jungle) this.fx.campfire(dt, FIRE.x, CAMP + 0.02, FIRE.z);
     this.tube = clamp(this.tube + (this.goggles ? dt * 2.2 : -dt * 6)); atmos.uWarm.value = this.post.night.value = this.tube; if (!this.laser) return;
     const p = this.player; this.laser.update(!p.dead && !this.cine.active && p.speed < 2.2 && (p.prone || p.wantScope), cam); if (p.scoped) this.measure(); else this.range = null;

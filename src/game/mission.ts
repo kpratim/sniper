@@ -1,7 +1,11 @@
 // Mission state machine. Pure: the game feeds it facts every step and reacts to the events it returns.
+import type { MapId } from '../maps/layout.ts';
 export type Act = 'ridge' | 'convoy' | 'rescue' | 'won' | 'lost';
 export type LoseReason = 'escaped' | 'hostage' | 'blast' | 'killed';
+/** Terrorists on every map but the Jungle, which has more. */
 export const TERRORISTS = 14;
+export const CAMP_CREW = 20;
+export const crewOf = (map: MapId) => (map === 'jungle' ? CAMP_CREW : TERRORISTS);
 export const HOSTAGES = 6;
 
 export interface Facts {
