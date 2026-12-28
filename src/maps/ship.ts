@@ -17,7 +17,8 @@ const aboard = (x: number, z: number) => Math.abs(z - Z) <= beam(x);
 
 /** Cover along the near side of the deck, on the hatches and on the foredeck. */
 const cover: Block[] = [
-  box('crate', 'wood', -30, -613.8, 2.2, LOW, 0.8, { y: deck, tone: 1 }), box('drums', 'metal', -21, -613.8, 1.9, LOW, 0.8, { y: deck }), box('crate', 'wood', -9.5, -613.8, 2.2, LOW, 0.8, { y: deck, tone: 2 }), box('winch', 'metal', 1.5, -613.8, 2, LOW, 0.8, { y: deck }), box('crate', 'wood', 11, -613.8, 2.2, LOW, 0.8, { y: deck }), box('drums', 'metal', 20.4, -613.8, 1.9, LOW, 0.8, { y: deck, tone: 1 }),
+  // The drums stand well away from the hostages on the forward hatch.
+  box('crate', 'wood', -21, -613.8, 2.2, LOW, 0.8, { y: deck, tone: 1 }), box('drums', 'metal', -30, -613.8, 1.9, LOW, 0.8, { y: deck }), box('crate', 'wood', -9.5, -613.8, 2.2, LOW, 0.8, { y: deck, tone: 2 }), box('winch', 'metal', 1.5, -613.8, 2, LOW, 0.8, { y: deck }), box('crate', 'wood', 11, -613.8, 2.2, LOW, 0.8, { y: deck }), box('drums', 'metal', 20.4, -613.8, 1.9, LOW, 0.8, { y: deck, tone: 1 }),
   box('crate', 'wood', -31, -617.4, 2.2, LOW, 1.1, { y: H1 }), box('sacks', 'concrete', -17.2, -617.4, 2.3, 1.16, 1.1, { y: H1 }), box('crate', 'wood', -26.6, -621.4, 2.2, LOW, 1.1, { y: H1, tone: 2 }),
   box('crate', 'wood', 8.6, -617.2, 2.2, LOW, 1.1, { y: H1, tone: 1 }), box('sacks', 'concrete', 17.2, -617.4, 2.3, 1.16, 1.1, { y: H1 }),
   box('winch', 'metal', -44, -618.4, 2.3, 1.26, 1.3, { y: fore }), box('crate', 'wood', -41, -621.6, 1.5, LOW, 1.1, { y: fore }),

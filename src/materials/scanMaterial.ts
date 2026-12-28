@@ -12,7 +12,7 @@ export const packedNormal = (n: N, scale: N | number = 1) => {
   return normalMap(vec3(xy, z).mul(0.5).add(0.5), vec2(float(scale)));
 };
 
-export interface ScanOptions { tint?: [number, number, number]; tintAmount?: number; dust?: number; metal?: number; /** pulls scan hues toward grey before tinting */ mute?: number; isStatic?: boolean; noise?: Texture }
+export interface ScanOptions { tint?: [number, number, number]; tintAmount?: number; dust?: number; /** What has settled: sand, if not given. */ dustColor?: [number, number, number]; metal?: number; /** pulls scan hues toward grey before tinting */ mute?: number; isStatic?: boolean; noise?: Texture }
 
 /** Scanned rocks and props: recoloured toward the site palette with sand settled on upward faces. */
 export function scanMaterial(t: PackedTex, o: ScanOptions = {}) {
@@ -29,7 +29,7 @@ export function scanMaterial(t: PackedTex, o: ScanOptions = {}) {
   if (o.dust) {
     const j = o.noise ? texture(o.noise, positionWorld.xz.div(1.9)).x : float(0.5);
     const d = smoothstep(0.45, 0.95, normalWorld.y.add(j.sub(0.5).mul(0.6))).mul(o.dust);
-    col = mix(col, vec3(0.45, 0.32, 0.2), d);
+    col = mix(col, vec3(...(o.dustColor ?? [0.45, 0.32, 0.2])), d);
   }
   m.colorNode = col;
   m.normalNode = packedNormal(n, 1.15);
@@ -48,7 +48,7 @@ export function plantMaterial(t: PackedTex, tint: [number, number, number], amou
   const view = normalize(cameraPosition.sub(positionWorld));
   const back = pow(max(dot(view, atmos.uSunDir.negate()), 0), 3).mul(0.9).add(0.12);
   m.colorNode = base;
-  m.emissiveNode = base.mul(vec3(1, 0.78, 0.5)).mul(back);
+  m.emissiveNode = base.mul(vec3(1, 0.78, 0.5)).mul(back).mul(atmos.uDay);
   m.opacityNode = c.a;
   m.alphaTest = 0.4;
   m.normalNode = packedNormal(n, 0.7).mul(faceDirection.mul(0).add(1));

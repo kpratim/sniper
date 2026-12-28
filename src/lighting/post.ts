@@ -3,10 +3,11 @@ import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { taau } from './TAAUNode.js';
 import { ao } from 'three/examples/jsm/tsl/display/GTAONode.js';
 import { tsl, type N } from '../core/tsl.ts';
+import { atmos } from './atmosphere.ts';
 import { LATE, QUALITY, lower, sizing, type Quality } from './quality.ts';
 import type { MapId } from '../maps/index.ts';
 
-const { pass, mrt, output, velocity, uniform, uv, step, vec2, vec3, vec4, float, int, Fn, Loop, mix, smoothstep, clamp, max, min, dot, pow, length, If, texture: _t, interleavedGradientNoise, screenCoordinate, agxToneMapping, screenSize, sRGBTransferOETF, convertToTexture } = tsl;
+const { pass, mrt, output, velocity, uniform, uv, step, vec2, vec3, vec4, float, int, Fn, Loop, mix, smoothstep, clamp, max, min, dot, pow, length, If, texture: _t, interleavedGradientNoise, screenCoordinate, agxToneMapping, screenSize, sRGBTransferOETF, convertToTexture, fract, sin } = tsl;
 void _t;
 
 export class Post {
@@ -23,6 +24,7 @@ export class Post {
     dofRadius: uniform(0.2), // sharp area around the eyepiece
     damage: uniform(0),
     fade: uniform(0),
+    night: uniform(0), // night vision: 0 off, 1 on
     outline: uniform(0), // 1 draws the green line round hostages
     solid: uniform(0), // 1 hides the green line where something stands in front
     slack: uniform(0.1), // metres, see `open`
@@ -105,6 +107,9 @@ export class Post {
       });
       col.addAssign(glow.rgb);
 
+      // What the night vision tube will work with: light, and how purely red it is, so that the laser stays red.
+      const seen = dot(col, vec3(0.3, 0.55, 0.15)).toVar(), red = clamp(col.r.sub(col.g.mul(7)).sub(0.02), 0, 1).toVar();
+
       // Grade: AgX, then warm highlights / cool shadows, contrast and saturation.
       col.mulAssign(vec3(1.0, 0.985, 0.955));
       const m = agxToneMapping(col, u.exposure).toVar();
@@ -116,6 +121,14 @@ export class Post {
       const vig = mix(smoothstep(0.55, 1.35, r).mul(0.42), smoothstep(0.62, 1.04, r).mul(0.72), u.scope);
       g.mulAssign(float(1).sub(vig));
       g.assign(mix(g, vec3(l.mul(0.6), l.mul(0.18), l.mul(0.14)), u.damage.mul(smoothstep(0.25, 1.0, r))));
+      // Night vision: gain that flattens out in bright light, a green screen, grain, and the round edge of the tube.
+      If(u.night.greaterThan(0.001), () => {
+        const tick = atmos.uTime.mul(24).floor(), hash = (p: N) => fract(sin(dot(p, vec2(12.9898, 78.233)).add(tick.mul(3.17))).mul(43758.5453)), cell = screenCoordinate.xy.div(max(float(1), screenSize.y.div(720))).floor();
+        const lift = float(1).sub(seen.mul(19).negate().exp()).pow(1.05).toVar(), grain = hash(cell).sub(0.5).mul(mix(float(0.13), float(0.04), lift)).add(step(0.9985, hash(cell.add(31))).mul(0.22));
+        const lines = sin(screenCoordinate.y.mul(3.14159).mul(float(720).div(screenSize.y))).mul(0.018), k = clamp(lift.mul(0.74).add(grain).add(lines).add(0.035), 0, 1).toVar();
+        const tube = mix(mix(vec3(0.0, 0.035, 0.012), vec3(0.13, 0.62, 0.2), smoothstep(0, 0.62, k)), vec3(0.62, 0.95, 0.6), smoothstep(0.55, 0.95, k)).toVar(); tube.assign(mix(tube, vec3(1, 0.1, 0.06), smoothstep(0.05, 0.4, red)));
+        tube.mulAssign(smoothstep(mix(float(1.02), float(1.1), u.scope), mix(float(0.62), float(0.72), u.scope), r)); const spark = u.night.mul(u.night.oneMinus()).mul(4); g.assign(mix(g, tube, smoothstep(0, 0.35, u.night)).add(vec3(0.25, 0.8, 0.35).mul(spark).mul(0.55)));
+      });
       // Green line round hostages: after the grade, so shade, sun and smoke never change its colour. Two pixels wide at 1080 lines and below.
       If(u.outline.greaterThan(0.5), () => {
         const px = max(float(1), screenSize.y.div(1080)).mul(2).div(screenSize), line = float(0).toVar();
@@ -130,7 +143,9 @@ export class Post {
         line.assign(trace((p) => shape.sample(p).r));
         // Depth is read only where there is a line, so the rest of the picture costs nothing extra.
         If(u.solid.greaterThan(0.5).and(line.greaterThan(0.01)), () => { line.assign(trace(open)); });
-        g.assign(mix(g, vec3(0.16, 1, 0.38), line));
+        // In the green picture the line is brighter, and stands in a dark band of its own.
+        If(u.night.greaterThan(0.001), () => { const wide = float(0).toVar(); for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; wide.assign(max(wide, shape.sample(st.add(px.mul(2.6).mul(vec2(Math.cos(a), Math.sin(a))))).r)); } g.mulAssign(wide.mul(float(1).sub(shape.sample(st).r)).mul(u.solid.oneMinus()).mul(0.92).oneMinus()); });
+        g.assign(mix(g, mix(vec3(0.16, 1, 0.38), vec3(0.45, 1, 0.55), u.night), line));
       });
       g.addAssign(interleavedGradientNoise(screenCoordinate.xy.add(17)).sub(0.5).mul(0.012));
       return vec4(clamp(g.mul(float(1).sub(u.fade)), 0, 1), 1);

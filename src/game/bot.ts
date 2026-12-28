@@ -32,7 +32,7 @@ export class Bot {
       if ((this.glintT += dt) > 0.9 && this.heeds) { p.wantScope = false; p.yaw = 0; return new Set([this.way > 0 ? 'KeyD' : 'KeyA']); }
     } else this.glintT = 0;
     if (p.speed > 0.4) return none;
-    p.prone = true; p.wantScope = true; p.zoom = 14; if (p.mag <= 0) p.reload();
+    if (g.brief.night) g.goggles = true; p.prone = true; p.wantScope = true; p.zoom = 14; if (p.mag <= 0) p.reload();
     const keys = new Set<string>(); p.eye(_e);
     if (act === 'ridge') return keys;
     if (act === 'convoy' && !site) { // one shot into the sand ahead of the lead truck
@@ -69,7 +69,7 @@ export class Bot {
   private settle() { const [a, b] = this.skill.pause; this.wait = a + Math.random() * (b - a); this.miss = [gauss() * this.skill.error, gauss() * this.skill.error]; }
   private point(t: Vector3, v?: Vector3) {
     const p = this.g.player, d = Math.hypot(t.x - _e.x, t.z - _e.z), tr = trajectory(d, Z, DRAG, undefined, 1 / 240), tx = t.x + (v?.x ?? 0) * tr.t, tz = t.z + (v?.z ?? 0) * tr.t;
-    const yaw = Math.atan2(-(tx - _e.x), -(tz - _e.z)), pitch = Math.atan2(t.y - _e.y, Math.hypot(tx - _e.x, tz - _e.z)) - (this.skill.drop ? (tr.y - 0.08) / d : 0);
+    const yaw = Math.atan2(-(tx - _e.x), -(tz - _e.z)), pitch = Math.atan2(t.y - _e.y, Math.hypot(tx - _e.x, tz - _e.z)) - (this.skill.drop && !this.g.brief.night ? (tr.y - 0.08) / d : 0);
     p.yaw = yaw - (p.aim.yaw - p.yaw) + this.miss[0]; p.pitch = pitch - (p.aim.pitch - p.pitch) + this.miss[1];
   }
   /** Fires after the player update, so the shot uses this frame's aim. */

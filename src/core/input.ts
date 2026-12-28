@@ -1,4 +1,4 @@
-export type Action = 'fire' | 'scope' | 'prone' | 'reload' | 'pause';
+export type Action = 'fire' | 'scope' | 'prone' | 'reload' | 'goggles' | 'pause';
 
 /** Keyboard and mouse. Uses pointer lock where the browser allows it and plain mouse movement where it does not. */
 export class Input {
@@ -21,6 +21,7 @@ export class Input {
       // Ctrl+W closes the tab outside macOS, so Ctrl only means prone there.
       if (e.code === 'KeyC' || (this.mac && e.code === 'ControlLeft')) this.onAction('prone', true);
       if (e.code === 'KeyR') this.onAction('reload', true);
+      if (e.code === 'KeyN') this.onAction('goggles', true);
       if (e.code === 'Escape' || e.code === 'KeyP') this.onAction('pause', true);
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));

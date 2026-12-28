@@ -7,7 +7,9 @@ import { PERCH } from '../maps/layout.ts';
 import { HALL, MILL, warehouse } from '../maps/warehouse.ts';
 import { surfaces, yardMaterial } from '../materials/buildMaterial.ts';
 import { Kit, contactMap, type RGB } from './kit.ts';
-import { TONES, dress, windows } from './looks.ts';
+import { Drums } from './drums.ts';
+import type { Site } from '../maps/site.ts';
+import { TONES, dress, windows, type Barrel } from './looks.ts';
 
 const { GREY, YELLOW, BLACK, WHITE } = TONES, { x0, x1, front, back, eave } = HALL, MID = (front + back) / 2, D = front - back;
 const SHEET: RGB = [0.17, 0.19, 0.195], RUST: RGB = [0.21, 0.1, 0.055], SPAN: [number, number, number, number] = [-52, -640, 104, 56];
@@ -67,10 +69,10 @@ function mill(k: Kit) {
   for (let i = 0; i < 4; i++) k.rod('concrete', -31 - (i & 1) * 0.4, 0, -4 + i * 11.4, 5.6, 47, [0.42, 0.41, 0.38], { seg: 30 }); k.box('concrete', -31, 47, 13, 6, 4, 46, [0.4, 0.39, 0.36]);
 }
 
-export function buildWarehouse(noise: Texture, scans: Scans): Group {
-  const root = new Group(), s = surfaces(noise, scans), k = new Kit(); warehouse.blocks.forEach((b, i) => dress(k, b, i)); hall(k); root.add(k.build(s)); mill(k); root.add(k.build(s)); town(k); root.add(k.build(s));
+export function buildWarehouse(noise: Texture, scans: Scans, site: Site): { root: Group; drums: Drums } {
+  const root = new Group(), s = surfaces(noise, scans), k = new Kit(), barrels: Barrel[] = []; warehouse.blocks.forEach((b, i) => dress(k, b, i, barrels)); hall(k); root.add(k.build(s)); mill(k); root.add(k.build(s)); town(k); root.add(k.build(s));
   const ground = new Mesh(new PlaneGeometry(9000, 9000, 1, 1).rotateX(-Math.PI / 2), yardMaterial(noise, scans, contactMap(warehouse.blocks, warehouse.floor, SPAN), SPAN, HALL)); ground.position.set(0, 0, -600); ground.receiveShadow = true; root.add(ground);
   atmos.uRoomLo.value.set(x0, 0, back); atmos.uRoomHi.value.set(x1, eave + 3.4, front); atmos.uRoomDark.value = 1; atmos.uHall.value = 0.4;
   for (const [x, z] of [[-14, -616], [3, -620], [20, -617]]) { const l = new PointLight(0xffb469, 210, 30, 2); l.position.set(x, 6.9, z); root.add(l); }
-  return root;
+  const drums = new Drums(barrels, s, noise, site); root.add(drums.root); return { root, drums };
 }

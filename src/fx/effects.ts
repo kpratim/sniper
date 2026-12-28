@@ -11,9 +11,9 @@ const R = (a: number, b: number) => a + Math.random() * (b - a);
 type RGB = [number, number, number];
 const SAND: RGB = [0.5, 0.365, 0.235];
 /** Colour of what flies off each kind of surface. */
-const DUST: Record<string, RGB> = { cloth: [0.42, 0.33, 0.24], rock: [0.46, 0.36, 0.26], concrete: [0.44, 0.43, 0.41], wood: [0.4, 0.3, 0.19], water: [0.78, 0.84, 0.88], sand: SAND };
-export type Struck = 'sand' | 'metal' | 'cloth' | 'rock' | 'concrete' | 'wood' | 'water';
-export interface Emitter { x: number; y: number; z: number; t: number; next: number; life: number; power: number }
+const DUST: Record<string, RGB> = { cloth: [0.42, 0.33, 0.24], rock: [0.46, 0.36, 0.26], concrete: [0.44, 0.43, 0.41], wood: [0.4, 0.3, 0.19], water: [0.78, 0.84, 0.88], sand: SAND, soil: [0.17, 0.125, 0.08] };
+export type Struck = 'sand' | 'metal' | 'cloth' | 'rock' | 'concrete' | 'wood' | 'water' | 'soil';
+export interface Emitter { x: number; y: number; z: number; t: number; next: number; life: number; power: number; /** Burning fuel on the ground, and whether its smoke must stay under a roof. */ pool?: 'open' | 'roof' }
 interface Chunk { p: Vector3; v: Vector3; q: Quaternion; w: Vector3; s: Vector3; rest: boolean; smoke: number; age: number }
 interface Tracer { p: Vector3; v: Vector3; life: number }
 
@@ -80,6 +80,17 @@ export class Effects {
     return this.ignite(x, y, z, 75 * power, power);
   }
 
+  /** Fuel drums going up: a quick ball of fire that rolls upward, burning drops, and a short fire on the ground at `foot`. `covered`: under a roof, where the smoke must stay low. */
+  fuel(x: number, y: number, z: number, foot: number, power: number, covered: boolean) {
+    const P = this.particles, g = heightAt(x, z, foot), k = 1.5 * Math.cbrt(power), up = covered ? 0.55 : 1;
+    this.flash(x, y + 1.5 * k, z, 1500 * power, 0.9);
+    for (let i = 0; i < 90 * power; i++) { const a = R(0, 6.283), s = R(2.5, 11) * k; P.add({ x: x + R(-0.7, 0.7) * k, y: y + R(-0.4, 0.5) * k, z: z + R(-0.4, 0.4) * k, vx: Math.cos(a) * s, vy: R(1, 11) * k * up, vz: Math.sin(a) * s * 0.7, life: R(0.8, 2), size: R(0.55, 1.15) * k, grow: R(1.1, 2.2) * k, alpha: 0.95, r: 0.04, g: 0.034, b: 0.03, heat: R(0.8, 1.15), cool: R(0.6, 1.2), drag: R(2.4, 3.6), rise: R(1.6, 3.4) * up, windage: 0.6, ground: g, fadeIn: 0.01, spin: 1 }); }
+    for (let i = 0; i < 26 * power; i++) P.add({ x: x + R(-0.6, 0.6) * k, y: y + R(0.2, 1.2) * k, z: z + R(-0.5, 0.5) * k, vx: R(-1, 1), vy: R(3, 7) * k * up, vz: R(-0.8, 0.8), life: covered ? R(1.8, 3.4) : R(4, 8), size: R(0.7, 1.3) * k, grow: R(0.7, 1.2) * k, alpha: covered ? 0.6 : 0.8, r: 0.045, g: 0.041, b: 0.038, heat: R(0.3, 0.75), cool: 0.6, drag: 1.1, rise: covered ? 0.8 : R(1.5, 2.8), ground: g, fadeIn: 0.03, spin: 0.5 });
+    for (let i = 0; i < 40; i++) { const a = R(0, 6.283), s = R(4, 15) * k; P.add({ x, y, z, vx: Math.cos(a) * s, vy: R(2, 12) * k * up, vz: Math.sin(a) * s, life: R(0.5, 1.3), size: R(0.04, 0.12), grow: 0, alpha: 1, r: 0.1, g: 0.05, b: 0.02, heat: 1.2, cool: 0.55, drag: 0.7, rise: -9, windage: 0, ground: g - 0.5, fadeIn: 0.001 }); }
+    if (this.dusty > 0.01) this.dustRing(x, z, 3 * k, 14, this.dust); this.throwDebris(x, y - 0.3, z, Math.round(22 * power), 4.2 * k);
+    this.ignite(x, foot - 0.65, z, covered ? 9 : 14, power).pool = covered ? 'roof' : 'open';
+  }
+
   dustRing(x: number, z: number, r: number, n: number, tint = SAND) {
     const g = heightAt(x, z);
     for (let i = 0; i < n; i++) { const a = (i / n) * 6.283 + R(-0.1, 0.1), s = R(5, 13) * (r / 5); this.particles.add({ x: x + Math.cos(a) * r * 0.25, y: g + 0.25, z: z + Math.sin(a) * r * 0.25, vx: Math.cos(a) * s, vy: R(0.4, 1.8), vz: Math.sin(a) * s, life: R(2.5, 6), size: R(0.6, 1.2) * (r / 5), grow: R(1, 1.8) * (r / 5), alpha: 0.5, r: tint[0], g: tint[1], b: tint[2], drag: 2.4, rise: 0.12, windage: 0.6, ground: g }); }
@@ -98,6 +109,15 @@ export class Effects {
       if (Math.random() < 0.12) this.particles.add({ x, y: y + 0.3, z, vx: R(-0.4, 0.4), vy: R(0.8, 1.8), vz: R(-0.4, 0.4), life: R(1.5, 3), size: R(0.015, 0.035), grow: 0, alpha: 0.95, r: 0.03, g: 0.03, b: 0.03, drag: 0.8, rise: 0.3, fadeIn: 0.05, spin: 3 });
     }
   }
+  /** A camp fire, for as long as this is called: flames, sparks and thin smoke. */
+  campfire(dt: number, x: number, y: number, z: number) {
+    for (this.campT += dt; this.campT > 0; this.campT -= 0.045) {
+      const o = R(-1, 1); this.particles.add({ x: x + o * 0.24, y: y + 0.12, z: z + R(-0.16, 0.16), vx: -o * 0.25, vy: R(1, 2.5) * (1.15 - Math.abs(o) * 0.7), vz: R(-0.1, 0.1), life: R(0.4, 0.95), size: R(0.2, 0.42), grow: -0.12, alpha: 0.95, r: 0.06, g: 0.04, b: 0.03, heat: R(0.8, 1.15), cool: 0.8, drag: 0.9, rise: 1.5, windage: 0.3, fadeIn: 0.06, spin: 1 });
+      if (Math.random() < 0.1) this.particles.add({ x: x + R(-0.15, 0.15), y: y + 0.4, z, vx: R(-0.4, 0.4), vy: R(1.2, 3), vz: R(-0.4, 0.4), life: R(0.8, 2.2), size: R(0.015, 0.035), grow: 0, alpha: 1, r: 0.1, g: 0.05, b: 0.02, heat: 1.2, cool: 0.45, drag: 0.6, rise: 0.8, windage: 0.2, fadeIn: 0.02 });
+      if (Math.random() < 0.14) this.particles.add({ x, y: y + 0.9, z, vx: R(-0.15, 0.15), vy: R(0.9, 1.5), vz: R(-0.15, 0.15), life: R(4, 7), size: R(0.2, 0.34), grow: 0.4, alpha: 0.28, r: 0.09, g: 0.085, b: 0.08, drag: 0.4, rise: 0.9, fadeIn: 0.15, spin: 0.4 });
+    }
+  }
+  private campT = 0;
   /** Bits of plastic and glass off a radio being beaten. */
   chips(p: Vector3) { for (let i = 0; i < 9; i++) this.particles.add({ x: p.x + R(-0.12, 0.12), y: p.y, z: p.z, vx: R(-1.6, 1.6), vy: R(0.8, 2.8), vz: R(-1.2, 1.2), life: R(0.5, 1), size: R(0.012, 0.03), grow: 0, alpha: 1, r: 0.07, g: 0.075, b: 0.05, drag: 0.5, rise: -9, windage: 0, fadeIn: 0.001 }); }
 
@@ -121,13 +141,13 @@ export class Effects {
       return;
     }
     if (kind === 'water') return this.splash(p);
-    const c = DUST[kind], n = kind === 'sand' ? 11 : 6, k = (kind === 'cloth' ? 0.5 : kind === 'wood' ? 0.6 : 1) * scale;
-    for (let i = 0; i < n; i++) { const jet = i < n * 0.45; P.add({ x: p.x + R(-0.05, 0.05), y: p.y + 0.05, z: p.z + R(-0.05, 0.05), vx: R(-1, 1) * (jet ? 0.5 : 1.7) * k, vy: (jet ? R(3, 8.5) : R(0.6, 2.4)) * k, vz: R(-1, 1) * (jet ? 0.5 : 1.7) * k, life: R(0.7, jet ? 1.6 : 3.2), size: R(0.08, 0.2) * k, grow: R(0.5, 1.15) * k, alpha: jet ? 0.75 : 0.5, r: c[0], g: c[1], b: c[2], drag: jet ? 3 : 2.2, rise: jet ? -0.8 : 0.1, windage: 0.6, ground: kind === 'sand' ? g - 0.03 : undefined, fadeIn: 0.01 }); }
+    const c = DUST[kind], loose = kind === 'sand' || kind === 'soil', n = loose ? 11 : 6, k = (kind === 'cloth' ? 0.5 : kind === 'wood' ? 0.6 : 1) * scale;
+    for (let i = 0; i < n; i++) { const jet = i < n * 0.45; P.add({ x: p.x + R(-0.05, 0.05), y: p.y + 0.05, z: p.z + R(-0.05, 0.05), vx: R(-1, 1) * (jet ? 0.5 : 1.7) * k, vy: (jet ? R(3, 8.5) : R(0.6, 2.4)) * k, vz: R(-1, 1) * (jet ? 0.5 : 1.7) * k, life: R(0.7, jet ? 1.6 : 3.2), size: R(0.08, 0.2) * k, grow: R(0.5, 1.15) * k, alpha: jet ? 0.75 : 0.5, r: c[0], g: c[1], b: c[2], drag: jet ? 3 : 2.2, rise: jet ? -0.8 : 0.1, windage: 0.6, ground: loose ? g - 0.03 : undefined, fadeIn: 0.01 }); }
     if (kind === 'cloth') return;
     // A shallow hit skips dust on ahead of it, and throws grains and small stones.
     for (let i = 0; i < 7; i++) P.add({ x: p.x + dir.x * 0.15 * i, y: p.y + 0.06, z: p.z + dir.z * 0.15 * i, vx: dir.x * R(2, 9) * k + R(-0.5, 0.5), vy: R(0.4, 2.2) * k, vz: dir.z * R(2, 9) * k + R(-0.5, 0.5), life: R(1.2, 3), size: R(0.08, 0.16) * k, grow: R(0.45, 0.95) * k, alpha: 0.42, r: c[0], g: c[1], b: c[2], drag: 3.2, rise: 0.08, windage: 0.7, ground: g - 0.03, fadeIn: 0.02 });
     for (let i = 0; i < 16; i++) { const a = R(0, 6.283), s = R(0.4, 2.6) * k; P.add({ x: p.x, y: p.y + 0.03, z: p.z, vx: Math.cos(a) * s + dir.x * 1.6, vy: R(2, 7.5) * k, vz: Math.sin(a) * s + dir.z * 1.6, life: R(0.5, 1.2), size: R(0.012, 0.035), grow: 0, alpha: 0.95, r: c[0] * 0.62, g: c[1] * 0.58, b: c[2] * 0.55, drag: 0.35, rise: -9, windage: 0.05, ground: g - 0.05, fadeIn: 0.001 }); }
-    if (kind === 'sand') this.blood.crater(p, dir);
+    if (loose) this.blood.crater(p, dir);
   }
 
   /** A bullet into the sea: a thin white column. */
@@ -163,7 +183,12 @@ export class Effects {
       if (left <= 0) return false;
       while (e.next <= 0) {
         e.next += 0.085 / Math.sqrt(e.power);
-        const g = heightAt(e.x, e.z), s = Math.sqrt(e.power) * (0.45 + 0.55 * left);
+        const g = heightAt(e.x, e.z, e.y + 0.5), s = Math.sqrt(e.power) * (0.45 + 0.55 * left);
+        if (e.pool) {
+          for (let i = 0; i < 3; i++) { const o = R(-1, 1); P.add({ x: e.x + o * 1.7 * s, y: e.y + R(0, 0.12), z: e.z + R(-0.7, 0.7) * s, vx: R(-0.15, 0.15), vy: R(0.5, 1.6) * (1.2 - Math.abs(o)), vz: R(-0.15, 0.15), life: R(0.35, 0.85), size: R(0.35, 0.7) * s, grow: 0.12, alpha: 0.9, r: 0.05, g: 0.04, b: 0.03, heat: R(0.7, 1.1), cool: 0.75, drag: 0.8, rise: 1.6, windage: 0.5, ground: g, fadeIn: 0.08, spin: 1 }); }
+          const roof = e.pool === 'roof'; if (Math.random() < 0.45) P.add({ x: e.x + R(-0.8, 0.8) * s, y: e.y + 0.8, z: e.z + R(-0.4, 0.4) * s, vx: R(-0.3, 0.3), vy: R(1, 2), vz: R(-0.3, 0.3), life: roof ? R(2, 3.6) : R(4, 7), size: R(0.5, 0.9) * s, grow: 0.65, alpha: (roof ? 0.45 : 0.65) * left, r: 0.04, g: 0.037, b: 0.035, drag: 0.7, rise: roof ? 1 : 2, ground: g, fadeIn: 0.05, spin: 0.35 });
+          continue;
+        }
         if (Math.random() < 0.72) P.add({ x: e.x + R(-1.5, 1.5) * s, y: e.y + R(-0.3, 0.5), z: e.z + R(-0.6, 0.6) * s, vx: R(-0.4, 0.4), vy: R(1.5, 3.5), vz: R(-0.4, 0.4), life: R(0.6, 1.35), size: R(0.45, 0.95) * s, grow: 0.5, alpha: 0.85, r: 0.05, g: 0.04, b: 0.03, heat: R(0.65, 1.05), cool: 0.62, drag: 1, rise: 3.2, windage: 0.8, ground: g, fadeIn: 0.1, spin: 1 });
         if (Math.random() < 0.62) P.add({ x: e.x + R(-0.9, 0.9) * s, y: e.y + R(0.8, 1.8) * s, z: e.z + R(-0.5, 0.5) * s, vx: R(-0.4, 0.4), vy: R(3, 5), vz: R(-0.4, 0.4), life: R(7, 13) * (0.5 + 0.5 * left), size: R(0.7, 1.2) * s, grow: R(0.85, 1.4), alpha: 0.95 * (0.4 + 0.6 * left), r: 0.026, g: 0.024, b: 0.023, heat: 0.3, cool: 0.5, drag: 0.55, rise: 2.5, ground: g, fadeIn: 0.015, spin: 0.35 });
       }

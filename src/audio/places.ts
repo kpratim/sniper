@@ -12,6 +12,8 @@ export function outdoors(map: MapId, rate: number, random: () => number = Math.r
   const shape: Record<MapId, (t: number, ch: number) => number> = {
     desert: (t, ch) => bump(t, 0.42 + ch * 0.03, 0.09) + 0.6 * bump(t, 0.95 - ch * 0.05, 0.2) + 0.32 * bump(t, 1.7, 0.4) + 0.12 * Math.exp(-t * 1.6),
     warehouse: (t, ch) => 0.9 * bump(t, 0.16 + ch * 0.02, 0.025) + 0.8 * bump(t, 0.31 - ch * 0.03, 0.04) + 0.6 * bump(t, 0.55 + ch * 0.04, 0.07) + 0.42 * bump(t, 0.9, 0.13) + 0.26 * bump(t, 1.4, 0.25) + 0.2 * Math.exp(-t * 2.1),
+    // Jungle: no hard echo, only the leaves scattering it, and one soft return off the hills across the river.
+    jungle: (t, ch) => 0.55 * bump(t, 0.07 + ch * 0.015, 0.05) + 0.34 * bump(t, 0.3 - ch * 0.03, 0.14) + 0.3 * bump(t, 3.0 / 1.02, 0.3) * 0.4 + 0.26 * Math.exp(-t * 3.4),
     ship: (t, ch) => 0.8 * bump(t, 0.035 + ch * 0.012, 0.01) + 0.5 * bump(t, 0.085 - ch * 0.01, 0.018) + 0.3 * Math.exp(-t * 9) + 0.035 * Math.exp(-t * 1.5),
   };
   out.forEach((d, ch) => { let low = 0; for (let i = 0; i < d.length; i++) { const t = i / rate; low += (random() * 2 - 1 - low) * (0.3 / (1 + t * 2.2)); d[i] = low * shape[map](t, ch); } });
@@ -69,6 +71,32 @@ export function pump(rate: number, seconds = 10, seed = 47): Stereo {
       return hum * (0.05 + 0.2 * s) + l * 0.45 * s + (h1 - h2) * 0.07;
     }, d);
   });
+  return out;
+}
+
+/** Howler monkeys: deep roars from several throats, near and far, answering each other. To be played in a loop. */
+export function howlers(rate: number, seconds = 14, seed = 61): Stereo {
+  const n = Math.round(rate * seconds), out = pair(n), r = rng(seed);
+  for (let at = 0; at < seconds; at += 0.42 + r() * 0.35) {
+    const long = 1.3 + r() * 1.7, pan = r(), far = r(), size = (0.5 + r() * 0.5) * (1 - 0.55 * far), base = 84 + r() * 46, top = 480 + r() * 260, beat = 5 + r() * 4, len = Math.round(long * rate); let ph = 0, l1 = 0, b1 = 0, l2 = 0, b2 = 0, dull = 0;
+    for (let k = 0; k < len; k++) {
+      const t = k / len, swell = Math.sin(Math.PI * Math.min(1, t * 1.08)) ** 0.7 * (0.72 + 0.28 * Math.sin((6.283 * beat * k) / rate)), open = Math.sin(Math.PI * t); ph += (base * (1 + 0.35 * open) * (1 + (r() - 0.5) * 0.25)) / rate;
+      // A rough voice through two resonances of a very large throat.
+      const x = (2 * (ph % 1) - 1) * 0.6 + (r() * 2 - 1) * 0.55, f1 = 2 * Math.sin((Math.PI * (260 + 130 * open)) / rate), f2 = 2 * Math.sin((Math.PI * top * (0.7 + 0.4 * open)) / rate); l1 += f1 * b1; b1 += f1 * (x - l1 - 0.22 * b1); l2 += f2 * b2; b2 += f2 * (x - l2 - 0.2 * b2);
+      dull += (b1 * 0.8 + b2 * 0.55 - dull) * (0.75 - 0.5 * far); const v = dull * swell * size * 0.5, i = (Math.round(at * rate) + k) % n; out[0][i] += v * (0.35 + 0.65 * (1 - pan)); out[1][i] += v * (0.35 + 0.65 * pan);
+    }
+  }
+  return out;
+}
+
+/** The jungle at night: a carpet of insects, crickets, tree frogs, and now and then an owl. To be played in a loop. */
+export function insects(rate: number, seconds = 21, seed = 73): Stereo {
+  const n = Math.round(rate * seconds), out = pair(n), r = rng(seed);
+  out.forEach((d, ch) => { const white = ring(n, r), a = 1 - Math.exp((-6.283 * 6200) / rate), b = 1 - Math.exp((-6.283 * 3300) / rate); let h1 = 0, h2 = 0; twice(n, (i) => { const x = white[i], t = i / n; h1 += (x - h1) * a; h2 += (h1 - h2) * b; return (h1 - h2) * 0.05 * (0.8 + 0.2 * Math.sin(6.283185 * 3 * t + ch)); }, d); });
+  const note = (at: number, long: number, gain: number, pan: number, wave: (t: number, k: number) => number) => { const len = Math.round(long * rate); for (let k = 0; k < len; k++) { const v = wave(k / rate, k / len) * gain, i = (Math.round(at * rate) + k) % n; out[0][i] += v * (0.3 + 0.7 * (1 - pan)); out[1][i] += v * (0.3 + 0.7 * pan); } };
+  for (const [hz, gap, pan, gain] of [[4350, 0.62, 0.12, 0.034], [4800, 0.81, 0.85, 0.026], [3900, 1.07, 0.55, 0.018]]) for (let at = r() * gap; at < seconds; at += gap * (0.94 + r() * 0.12)) for (let p = 0; p < 3; p++) note(at + p * 0.042, 0.03, gain, pan, (t, k) => Math.sin(6.283 * hz * t) * Math.sin(Math.PI * k));
+  for (let at = 0.5; at < seconds; at += 1.3 + r() * 2.4) { const hz = 480 + r() * 700, pan = r(), count = 2 + Math.floor(r() * 5), g = 0.03 + r() * 0.05; for (let p = 0; p < count; p++) note(at + p * 0.105, 0.07, g, pan, (t, k) => { const q = (hz * (1 + 0.35 * k) * t) % 1; return (4 * Math.abs(q - 0.5) - 1) * Math.sin(Math.PI * k) ** 0.6; }); }
+  for (const at of [6.1, 6.62, 15.4, 15.95]) note(at, 0.4, 0.075, 0.78, (t, k) => Math.sin(6.283 * (415 * t - 70 * t * t)) * Math.sin(Math.PI * k) ** 0.8);
   return out;
 }
 

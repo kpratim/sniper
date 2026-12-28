@@ -1,15 +1,15 @@
 import type { MapId } from '../maps/layout.ts';
-import { gale, hall, outdoors, pump, sea, train, type Stereo } from './places.ts';
+import { gale, hall, howlers, insects, outdoors, pump, sea, train, type Stereo } from './places.ts';
 
 /** All sound is synthesised. Distant events arrive late, at the speed of sound, and lose their highs on the way. */
 const C = 343;
 /** Samples per second of the ready-made loops. */
 const LOOP_RATE = 24000;
 /** Loudness of the sea and of the sea wind, how much of the open wind reaches the town, how much of the hall is heard in a sound from inside it, and in everything while the camera is in there. */
-export const PLACE = { sea: 0.17, gale: 0.16, town: 0.4, hall: 5.5, inside: 1.6, train: 0.5, pump: 0.6, tone: 0.2 };
+export const PLACE = { sea: 0.17, gale: 0.16, town: 0.4, hall: 5.5, inside: 1.6, train: 0.5, pump: 0.6, howl: 0.75, night: 0.8, tone: 0.2 };
 export class Audio {
-  /** The loops take a moment to work out, so that happens here, while the map loads. */ private loops: { sea?: Stereo; gale?: Stereo; noise: Stereo } | null; /** The train or the pump, which covers a shot. */ private rumble: GainNode | null = null; private noisy = 0;
-  constructor(readonly map: MapId = 'desert') { this.loops = map === 'ship' ? { sea: sea(LOOP_RATE), gale: gale(LOOP_RATE), noise: pump(LOOP_RATE) } : map === 'warehouse' ? { noise: train(LOOP_RATE) } : null; }
+  /** The loops take a moment to work out, so that happens here, while the map loads. */ private loops: { night?: Stereo; sea?: Stereo; gale?: Stereo; noise: Stereo } | null; /** The train or the pump, which covers a shot. */ private rumble: GainNode | null = null; private noisy = 0;
+  constructor(readonly map: MapId = 'desert') { this.loops = map === 'ship' ? { sea: sea(LOOP_RATE), gale: gale(LOOP_RATE), noise: pump(LOOP_RATE) } : map === 'warehouse' ? { noise: train(LOOP_RATE) } : map === 'jungle' ? { night: insects(LOOP_RATE), noise: howlers(LOOP_RATE) } : null; }
   private ctx: BaseAudioContext | null = null;
   /** Echo of the storage hall, and how much of everything goes through it. */ private room: ConvolverNode | null = null; private inside: GainNode | null = null;
   private sea: GainNode | null = null; private gale: GainNode | null = null; private near = false; private air = 0.14;
@@ -34,7 +34,7 @@ export class Audio {
     for (let i = 0; i < len; i++) { n[i] = Math.random() * 2 - 1; q = (q + 0.02 * n[i]) / 1.02; b[i] = q * 3.4; }
     this.echo = c.createConvolver(); this.echo.buffer = this.buffer(outdoors(this.map, c.sampleRate)); const eg = c.createGain(); eg.gain.value = 0.8; this.echo.connect(eg).connect(this.out);
     this.wind = this.loop(this.brown, 420, 0.13);
-    if (this.loops) { const { sea, gale, noise } = this.loops; if (sea && gale) { this.sea = this.surround(sea); this.gale = this.surround(gale); } this.rumble = this.surround(noise); this.loops = null; }
+    if (this.loops) { const { sea, gale, night, noise } = this.loops; if (night) this.surround(night).gain.value = PLACE.night; if (sea && gale) { this.sea = this.surround(sea); this.gale = this.surround(gale); } this.rumble = this.surround(noise); this.loops = null; }
     if (this.map === 'warehouse') { this.room = c.createConvolver(); this.room.buffer = this.buffer(hall(c.sampleRate)); this.room.connect(this.out); this.inside = c.createGain(); this.inside.gain.value = 0; this.bus.connect(this.inside).connect(this.room); }
     this.setWind(this.air);
     this.breath = this.loop(this.noise, 900, 0, 'bandpass');
@@ -118,12 +118,19 @@ export class Audio {
   /** strain 0..1 */ setBreath(strain: number, holding: boolean, t: number) { if (this.ctx && this.breath) this.breath.gain.setTargetAtTime(holding ? 0 : (0.004 + 0.05 * strain) * (0.5 + 0.5 * Math.sin(t * (1.7 + strain * 3.4))) ** 2, this.ctx.currentTime, 0.05); }
   setWind(g: number) {
     this.air = g; if (!this.ctx || !this.wind) return; const t = this.ctx.currentTime, quiet = Math.min(1, g / 0.14), { near } = this;
-    this.wind.gain.setTargetAtTime(this.map === 'warehouse' ? g * PLACE.town * (near ? 0.35 : 1) : g, t, 0.4);
+    this.wind.gain.setTargetAtTime(this.map === 'warehouse' ? g * PLACE.town * (near ? 0.35 : 1) : this.map === 'jungle' ? g * PLACE.town : g, t, 0.4);
     this.sea?.gain.setTargetAtTime(PLACE.sea * (near ? 1.5 : quiet), t, 0.4); this.gale?.gain.setTargetAtTime(PLACE.gale * (near ? 0.8 : quiet), t, 0.4);
   }
   /** The camera is with the people instead of with Wren: in the hall everything echoes, on the ship the sea is closer. */
   setNear(on: boolean) { if (on === this.near) return; this.near = on; this.setWind(this.air); if (this.ctx) this.inside?.gain.setTargetAtTime(on ? PLACE.inside : 0, this.ctx.currentTime, 0.03); }
+  /** A monkey: a rising shriek when it is hit, a dull drop when it lands. */
+  monkey(kind: 'scream' | 'land', dist: number, pan = 0) {
+    const at = dist / C, k = 1 / (1 + dist / 420); if (kind === 'land') { this.burst({ at, dur: 0.24, gain: 0.5 * k, hz: 300, hz2: 80, brown: true, pan }); this.burst({ at, dur: 0.4, gain: 0.2 * k, hz: 2600, type: 'bandpass', pan }); return; }
+    for (let i = 0; i < 3; i++) { const hz = 780 + Math.random() * 260; this.tone({ at: at + i * 0.13, dur: 0.15, gain: 0.1 * k, hz, hz2: hz * 1.75, type: 'sawtooth', pan }); this.burst({ at: at + i * 0.13, dur: 0.13, gain: 0.2 * k, hz: 1700, hz2: 2600, type: 'bandpass', q: 3, pan, echo: 0.3 }); }
+  }
+  /** Night vision going on or off: a click, and the whine of the tube. */
+  goggles(on: boolean) { this.burst({ dur: 0.04, gain: 0.16, hz: 2300, type: 'bandpass', q: 3 }); if (on) this.tone({ at: 0.03, dur: 0.75, gain: 0.035, hz: 2400, hz2: 9500 }); else this.tone({ at: 0.02, dur: 0.22, gain: 0.025, hz: 6000, hz2: 900 }); }
   /** How loud the train or the pump is, 0 to 1. */
-  setNoise(level: number) { if (level === this.noisy || !this.ctx || !this.rumble) return; this.noisy = level; this.rumble.gain.setTargetAtTime(level * (this.map === 'ship' ? PLACE.pump : PLACE.train), this.ctx.currentTime, 0.12); }
+  setNoise(level: number) { if (level === this.noisy || !this.ctx || !this.rumble) return; this.noisy = level; this.rumble.gain.setTargetAtTime(level * { desert: 0, warehouse: PLACE.train, ship: PLACE.pump, jungle: PLACE.howl }[this.map], this.ctx.currentTime, 0.12); }
   setEngines(level: number, revs: number) { if (!this.ctx || !this.engine) return; const t = this.ctx.currentTime; this.engine.g.gain.setTargetAtTime(level, t, 0.3); this.engine.f.frequency.setTargetAtTime(110 + revs * 130, t, 0.3); this.engine.o.forEach((o, i) => o.frequency.setTargetAtTime([41, 62.4, 83][i] * (0.75 + revs * 0.5), t, 0.3)); }
 }

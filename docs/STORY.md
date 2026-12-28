@@ -1,6 +1,6 @@
 # DEAD ROAD: The Ledger
 
-Three missions, about one to four minutes each. Together they tell one story, and each can also be played alone. This page starts with the story, then the Desert mission; Warehouse and Ship follow at the end. Everything here is invented: the Sahrat Basin is not a real place, and the Red Column is not a real group.
+Three story missions, about one to four minutes each, and one separate mission in the jungle. Together the three tell one story, and each can also be played alone. This page starts with the story, then the Desert mission; Warehouse and Ship follow at the end. Everything here is invented: the Sahrat Basin is not a real place, and the Red Column is not a real group.
 
 ## People
 
@@ -128,7 +128,7 @@ The game reads these lines from `src/game/script.ts`; keep the two in step.
 
 ## Warehouse and Ship
 
-The same people and rules, without vehicles, fuel or explosions. Every mission has 14 terrorists and six hostages.
+The same people and rules, without vehicles. Every mission has 14 terrorists and six hostages.
 
 | | Warehouse | Ship |
 |---|---|---|
@@ -147,11 +147,34 @@ The same people and rules, without vehicles, fuel or explosions. Every mission h
 **The quiet.** Every 37 s there are 12 s of noise: a goods train behind the hall, or the pump in the hold of the ship.
 
 - A shot in the quiet is heard by everyone. A shot under the noise is not.
+- Fuel drums burst at one hit. No noise covers that: everyone is alerted. It kills those right beside the drums and destroys the cover. No hostage starts within reach of any drums.
 - A terrorist who faces a falling man within 22 m, with nothing solid between them, has seen it. He shouts after 3 s, unless Wren stops him first.
 - The same happens when he comes within 8 m of a body and faces it, when a bullet lands within 5 m of him, or when he is hit and lives.
 - Hostages give nothing away. All 14 can be killed without an alarm.
 
 **Losing:** Wren's bullet hits a hostage, or Wren is killed. "Try again" starts at the edge.
+
+## Jungle (outside the story)
+
+A single mission at night, not part of the ledger. The rules are those of Warehouse and Ship: 14 terrorists, six hostages, the same three acts.
+
+| | Jungle |
+|---|---|
+| Hostages | Six researchers, held in a camp |
+| Place | The far bank of a river, 600 m away. Huts, a watchtower, stacks of logs, a camp fire |
+| Wren | On a rock above the river, with night vision and a laser on the rifle |
+| Light | Moon and stars, the fire, one lamp |
+| Sound | Night insects. Howler monkeys cover a shot, 12 s in every 37 s |
+
+- The bullet lands on the red dot of the laser, up to 670 m away.
+- Eight monkeys sit in the trees. Shooting one while they howl adds 6 s of howling. In the quiet the shot is heard like any other.
+
+New lines, all from Oda:
+
+- "You won't see much out there. Press N for your night vision."
+- "The laser is on. The bullet goes where the red dot is."
+- "Hear the howler monkeys? While they howl, nobody will hear your rifle."
+- "That was a monkey, Kite. The rest will be loud for a while."
 
 ## The last man (Ship)
 

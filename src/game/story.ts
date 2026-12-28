@@ -2,9 +2,12 @@
 import type { MapId } from '../maps/layout.ts';
 import type { Clues } from './clues.ts';
 
-export const CHAPTERS: readonly MapId[] = ['desert', 'warehouse', 'ship'];
+/** Maps the story is told on. The Jungle stands on its own. */
+export type Chapter = Exclude<MapId, 'jungle'>;
+export const CHAPTERS: readonly Chapter[] = ['desert', 'warehouse', 'ship'];
+export const isChapter = (m: MapId): m is Chapter => m !== 'jungle';
 /** `chapter`: the next one to play, 3 when all are done, null when no story has been started. `won`: whose names are crossed out. `closed`: the first name has been crossed out too. */
-export interface Story { chapter: number | null; won: Record<MapId, boolean>; closed: boolean }
+export interface Story { chapter: number | null; won: Record<Chapter, boolean>; closed: boolean }
 export const newStory = (chapter: number | null = null): Story => ({ chapter, won: { desert: false, warehouse: false, ship: false }, closed: false });
 
 /** Reads what was stored. Anything unreadable counts as no story. */
@@ -19,24 +22,24 @@ export function readStory(raw: string | null): Story {
 }
 /** After a mission. `playing`: it was played as part of the story, so a win moves the story on. */
 export function afterChapter(s: Story, map: MapId, won: boolean, playing: boolean): Story {
-  if (!won) return s;
+  if (!won || !isChapter(map)) return s;
   const n = CHAPTERS.indexOf(map); return { ...s, won: { ...s.won, [map]: true }, chapter: playing ? Math.max(s.chapter ?? 0, n + 1) : s.chapter };
 }
 /** All 18 are home. */
 export const complete = (s: Story) => CHAPTERS.every((m) => s.won[m]);
 /** The mission the story goes on with, or null when there is nothing to continue. */
-export const nextMap = (s: Story): MapId | null => (s.chapter === null || s.chapter === 0 ? null : CHAPTERS[s.chapter] ?? null);
+export const nextMap = (s: Story): Chapter | null => (s.chapter === null || s.chapter === 0 ? null : CHAPTERS[s.chapter] ?? null);
 
 export interface Entry { name: string; price: string }
-export const NAMES: Record<MapId, readonly Entry[]> = {
+export const NAMES: Record<Chapter, readonly Entry[]> = {
   desert: [{ name: 'Samir Haddan', price: '4,000' }, { name: 'Lena Orsk', price: '6,500' }, { name: 'Tomas Weir', price: '6,000' }, { name: 'Nadia Kefir', price: '4,000' }, { name: 'Ilan Drey', price: '3,500' }, { name: 'Ruth Amari', price: '5,000' }],
   warehouse: [{ name: 'Yusef Marand', price: '1,200' }, { name: 'Petra Volny', price: '1,500' }, { name: 'Hamid Sare', price: '800' }, { name: 'Anouk Teller', price: '1,500' }, { name: 'Davit Koren', price: '1,200' }, { name: 'Mira Sandoz', price: '1,400' }],
   ship: [{ name: 'Elio Brandt, captain', price: '12,000' }, { name: 'Inez Caro', price: '7,000' }, { name: 'Jonah Pell', price: '5,500' }, { name: 'Sefa Lind', price: '7,000' }, { name: 'Marek Ossin', price: '5,500' }, { name: 'Rosa Tamm', price: '6,000' }],
 };
 /** `open`: still to be saved. `burned`: the page was destroyed, so nobody knows the name yet. */
 export type RowState = 'saved' | 'open' | 'burned';
-export interface Group { map: MapId; title: string; rows: (Entry & { state: RowState })[] }
-export const TITLES: Record<MapId, string> = { desert: 'Clinic, Tel Amar', warehouse: 'Mill, night shift', ship: 'Marisol, crew' };
+export interface Group { map: Chapter; title: string; rows: (Entry & { state: RowState })[] }
+export const TITLES: Record<Chapter, string> = { desert: 'Clinic, Tel Amar', warehouse: 'Mill, night shift', ship: 'Marisol, crew' };
 /** What the page looks like now. Names are lost when the clerk burned the ledger, until their owners are home and can say them. */
 export function ledger(s: Story, clues: Clues): Group[] {
   const burned = s.won.desert && !clues.ledger;

@@ -1,8 +1,8 @@
 // What a map without vehicles is made of. Pure data: the same list drives the models, bullets, cover, paths and falling bodies.
 import type { Role } from '../game/roles.ts';
-export type MapId = 'desert' | 'warehouse' | 'ship';
-export type Hard = 'sand' | 'concrete' | 'metal' | 'wood' | 'water';
-export type Look = 'crate' | 'cartons' | 'sacks' | 'container' | 'barrier' | 'rack' | 'drums' | 'column' | 'wall' | 'roof' | 'header' | 'office' | 'parapet' | 'hatch' | 'house' | 'bridge' | 'crane' | 'winch' | 'vent' | 'reel' | 'forecastle' | 'unseen';
+export type MapId = 'desert' | 'warehouse' | 'ship' | 'jungle';
+export type Hard = 'sand' | 'concrete' | 'metal' | 'wood' | 'water' | 'soil';
+export type Look = 'crate' | 'cartons' | 'sacks' | 'container' | 'barrier' | 'rack' | 'drums' | 'column' | 'wall' | 'roof' | 'header' | 'office' | 'parapet' | 'hatch' | 'house' | 'bridge' | 'crane' | 'winch' | 'vent' | 'reel' | 'forecastle' | 'unseen' | 'logs' | 'hut' | 'tower' | 'trunk' | 'fire';
 
 /** A solid box. `x`, `z` are its middle, `y` its underside; `w`, `h`, `d` its size along x, y and z. */
 export interface Block { look: Look; hard: Hard; x: number; y: number; z: number; w: number; h: number; d: number; yaw?: number; /** People can stand on it. */ top?: boolean; /** Picks a colour. */ tone?: number }
@@ -22,7 +22,7 @@ export interface Layout {
   /** Wren's perch: where the mission starts, and how far Wren can walk (x from, x to, z from, z to). */ start: [number, number]; limits: [number, number, number, number];
   /** Rounded obstacles on the perch: x, z, radius. */ perch: [number, number, number][];
 }
-/** Height of Wren's perch over the ground on both maps. */
+/** Height of Wren's perch over the ground on every map without trucks. */
 export const PERCH = 40;
 
 export const box = (look: Look, hard: Hard, x: number, z: number, w: number, h: number, d: number, o: Partial<Block> = {}): Block => ({ look, hard, x, z, w, h, d, y: 0, ...o });

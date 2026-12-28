@@ -8,7 +8,9 @@ import { PERCH } from '../maps/layout.ts';
 import { HULL, RIG, beam, ship } from '../maps/ship.ts';
 import { deckMaterial, seaMaterial, surfaces } from '../materials/buildMaterial.ts';
 import { Kit, contactMap, type RGB } from './kit.ts';
-import { TONES, dress } from './looks.ts';
+import { Drums } from './drums.ts';
+import type { Site } from '../maps/site.ts';
+import { TONES, dress, type Barrel } from './looks.ts';
 
 const { GREY, WHITE, YELLOW, BLACK } = TONES, { bow, stern, z: Z, deck, fore, foreX } = HULL, NAVY: RGB = [0.009, 0.022, 0.045], KEEL: RGB = [0.2, 0.028, 0.016], RED: RGB = [0.5, 0.06, 0.02], SPAN: [number, number, number, number] = [-54, -629, 102, 18];
 /** Height of the ship's side: it rises a little over the foredeck. */
@@ -77,13 +79,13 @@ function title(text: string): Mesh {
   const q = new Mesh(new PlaneGeometry(9.6, 1.2), m), x = -25; q.position.set(x, 4.3, Z + half(x, 4.3) + 0.05); return q;
 }
 
-export function buildShip(noise: Texture, scans: Scans): Group {
-  const root = new Group(), s = surfaces(noise, scans), k = new Kit(); ship.blocks.forEach((b, i) => dress(k, b, i)); hull(k); gear(k); root.add(k.build(s)); rig(k); root.add(k.build(s), title('MARISOL'));
+export function buildShip(noise: Texture, scans: Scans, site: Site): { root: Group; drums: Drums } {
+  const root = new Group(), s = surfaces(noise, scans), k = new Kit(), barrels: Barrel[] = []; ship.blocks.forEach((b, i) => dress(k, b, i, barrels)); hull(k); gear(k); root.add(k.build(s)); rig(k); root.add(k.build(s), title('MARISOL'));
   // Decks follow the outline of the hull
   const floor = (from: number, to: number, y: number) => { const pos: number[] = [], idx: number[] = [], n = 60; for (let i = 0; i <= n; i++) { const x = lerp(from, to, i / n), w = beam(x); pos.push(lean(x, y), y, Z - w, lean(x, y), y, Z + w); if (i < n) { const p = i * 2; idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2); } } const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); g.computeVertexNormals(); return g; };
   const plate = deckMaterial(noise, scans, [0.05, 0.1, 0.075], contactMap(ship.blocks, ship.floor, SPAN), SPAN); for (const g of [floor(foreX - 0.05, stern, deck), floor(bow, foreX, fore)]) { const m = new Mesh(g, plate); m.receiveShadow = m.castShadow = true; root.add(m); }
   const [a, b, z0, z1] = RIG, top = new Mesh(new PlaneGeometry(b - a, z1 - z0).rotateX(-Math.PI / 2), deckMaterial(noise, scans, [0.105, 0.125, 0.125], null)); top.position.set(0, PERCH, (z0 + z1) / 2); top.receiveShadow = true; root.add(top);
   // Distance to the hull, taken as a pointed oval
   const near = (p: N): N => { const q = tsl.abs(p.sub(tsl.vec2(-3, Z))), w = tsl.float(7.6).mul(tsl.smoothstep(52, 24, q.x)); return tsl.length(tsl.vec2(tsl.max(q.x.sub(49), 0), tsl.max(q.y.sub(w), 0))); };
-  const sea = new Mesh(new PlaneGeometry(24000, 24000).rotateX(-Math.PI / 2), seaMaterial(noise, near)); sea.position.set(0, 0, -600); root.add(sea); return root;
+  const sea = new Mesh(new PlaneGeometry(24000, 24000).rotateX(-Math.PI / 2), seaMaterial(noise, near)); sea.position.set(0, 0, -600); root.add(sea); const drums = new Drums(barrels, s, noise, site); root.add(drums.root); return { root, drums };
 }

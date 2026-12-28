@@ -14,6 +14,8 @@ import { makeNoiseTexture, Sky } from './sky.ts';
 import { buildTerrain } from './terrain.ts';
 import { buildMountains } from './mountains.ts';
 import { Scatter, type Blocker } from './scatter.ts';
+import type { Drums } from './drums.ts';
+import { Jungle, ROOSTS } from './jungle.ts';
 import { buildShip } from './ship.ts';
 import { buildWarehouse } from './warehouse.ts';
 import { Pebbles } from './pebbles.ts';
@@ -26,6 +28,9 @@ export class World {
   readonly scatter = new Scatter();
   readonly pebbles = new Pebbles(this.noise);
   /** Solid things, cover and paths, on a map without trucks. */ readonly site: Site | null;
+  /** Fuel drums that burst, on a map without trucks. */ drums: Drums | null = null;
+  /** River, plants and camp fire of the jungle. */ jungle: Jungle | null = null;
+  /** Places for monkeys, on the map that has them. */ get roosts() { return this.map === 'jungle' ? ROOSTS : null; }
   /** Rounded obstacles Wren walks around. */ readonly blockers: Blocker[];
   /** Dust of this map, if not sand. */ readonly mood: ReturnType<typeof setMood>;
 
@@ -38,7 +43,10 @@ export class World {
   }
 
   async build(assets: Assets) {
-    if (this.map !== 'desert') { const scans = await loadScans(assets, MAP_SCANS[this.map]); this.root.add((this.map === 'ship' ? buildShip : buildWarehouse)(this.noise, scans)); this.sky.capture(this.scene); return; }
+    if (this.map === 'jungle') {
+      const jungle = (this.jungle = new Jungle(this.noise, await loadScans(assets, MAP_SCANS.jungle), this.site!)); await jungle.rocks(assets, this.noise); this.drums = jungle.drums; this.root.add(jungle.root); this.sky.capture(this.scene); return;
+    }
+    if (this.map !== 'desert') { const scans = await loadScans(assets, MAP_SCANS[this.map]); const { root, drums } = (this.map === 'ship' ? buildShip : buildWarehouse)(this.noise, scans, this.site!); this.drums = drums; this.root.add(root); this.sky.capture(this.scene); return; }
     const layers = await assets.textureArray(TERRAIN_LAYERS);
     this.root.add(buildTerrain(makeTerrainMaterial(layers, this.noise)), buildMountains());
     this.sky.capture(this.scene);
@@ -47,7 +55,7 @@ export class World {
   }
 
   update(camera: PerspectiveCamera, pixelScale: number) {
-    if (this.site) return;
+    this.jungle?.update(camera); if (this.site) return;
     this.scatter.update(camera, pixelScale);
     const scoped = camera.near > 10;
     this.pebbles.mesh.visible = !scoped;

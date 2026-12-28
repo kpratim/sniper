@@ -17,17 +17,19 @@ export const isLevel = (s: unknown): s is Level => ORDER.includes(s as Level);
 export const accuracy = (s: Stats) => (s.shots ? Math.min(100, Math.round((s.hits / s.shots) * 100)) : 0);
 
 /** Numbers the goals ask for. `time` and `find` in seconds, `accuracy` in percent. */
-export const GOAL = { time: 180, accuracy: 80, find: 20, quiet: { warehouse: 5, ship: 7 } } as const;
+export const GOAL = { time: 180, accuracy: 80, find: 20, monkeys: 5, quiet: { warehouse: 5, ship: 7, jungle: 6 } } as const;
 /** `id` is what gets stored, so it must not change. */
 export interface Goal { id: string; text: string; met: (s: Stats) => boolean }
 const unhurt: Goal = { id: 'unhurt', text: 'Never be hit', met: (s) => s.wounds === 0 };
 const sharp: Goal = { id: 'sharp', text: `${GOAL.accuracy}% accuracy`, met: (s) => accuracy(s) >= GOAL.accuracy };
 const clue = (text: string): Goal => ({ id: 'clue', text, met: (s) => s.clue === 'saved' });
 const silent = (n: number): Goal => ({ id: 'quiet', text: `${n} quiet kills`, met: (s) => s.quiet >= n });
+const unseen: Goal = { id: 'marksman', text: 'The marksman never fires', met: (s) => s.sniped === 0 };
 export const GOALS: Record<MapId, readonly Goal[]> = {
   desert: [clue('Save the ledger'), sharp, { id: 'fast', text: `Under ${GOAL.time / 60} minutes`, met: (s) => s.time < GOAL.time }, unhurt],
   warehouse: [silent(GOAL.quiet.warehouse), clue('Save the radio'), { id: 'witness', text: 'Stop a witness', met: (s) => s.stopped > 0 }, unhurt],
-  ship: [silent(GOAL.quiet.ship), { id: 'broker', text: `Find the Broker within ${GOAL.find} s`, met: (s) => s.search !== null && s.search <= GOAL.find }, { id: 'marksman', text: 'The marksman never fires', met: (s) => s.sniped === 0 }, sharp],
+  ship: [silent(GOAL.quiet.ship), { id: 'broker', text: `Find the Broker within ${GOAL.find} s`, met: (s) => s.search !== null && s.search <= GOAL.find }, unseen, sharp],
+  jungle: [silent(GOAL.quiet.jungle), { id: 'monkeys', text: `Shoot ${GOAL.monkeys} monkeys`, met: (s) => s.monkeys >= GOAL.monkeys }, unseen, unhurt],
 };
 
 /** `level`: the hardest one won, null if none. `time`: fastest win on that level. `goals`: ids of those met in any win. */

@@ -1,11 +1,12 @@
-// The three missions: what each is called, how it is told, and its map.
+// The four missions: what each is called, how it is told, and its map.
 import type { Act, LoseReason } from '../game/mission.ts';
 import type { Layout, MapId } from './layout.ts';
+import { jungle } from './jungle.ts';
 import { ship } from './ship.ts';
 import { warehouse } from './warehouse.ts';
 
 export type { MapId } from './layout.ts';
-export interface Mission { id: MapId; name: string; lead: string; /** Picture behind the loading screen and on the menu. */ art: string; loading: string; /** Null for the desert, which has trucks and its own terrain. */ layout: Layout | null; goals: Partial<Record<Act, string>>; lost: Partial<Record<LoseReason, { title: string; hint: string }>>; /** Wording of the button that skips the run at the start. */ again: string; /** What covers a shot, and how the scope says so. */ noise?: string; /** Start of a second result button. */ finish: string; /** How the results tell what became of the evidence. */ clue?: { name: string; saved: string; lost: string } }
+export interface Mission { id: MapId; name: string; lead: string; /** Picture behind the loading screen and on the menu. */ art: string; loading: string; /** Null for the desert, which has trucks and its own terrain. */ layout: Layout | null; goals: Partial<Record<Act, string>>; lost: Partial<Record<LoseReason, { title: string; hint: string }>>; /** Wording of the button that skips the run at the start. */ again: string; /** Dark: Wren carries night vision, and a laser on the rifle. */ night?: boolean; /** What covers a shot, and how the scope says so. */ noise?: string; /** Start of a second result button. */ finish: string; /** How the results tell what became of the evidence. */ clue?: { name: string; saved: string; lost: string } }
 
 const lost: Mission['lost'] = {
   hostage: { title: 'You shot a hostage', hint: 'Hostages have a green outline in the scope. Hold your breath with Space before a close shot.' },
@@ -32,5 +33,10 @@ export const MISSIONS: Record<MapId, Mission> = {
     lead: 'A freighter has been taken with six of its crew on deck. You are on an abandoned gas platform 600 metres away. The Broker, who sells the people he takes, is on board. A pump on board covers the sound of your rifle. In the quiet, one shot alerts all 14 terrorists.',
     goals: { ridge: 'Get to the edge of the platform and lie down', ...calm }, lost,
   },
+  jungle: {
+    id: 'jungle', name: 'Jungle', art: 'jungle', loading: 'Loading the jungle', layout: jungle, night: true, noise: 'Howlers', again: 'Try again from the edge of the rock', finish: 'Hostages safe',
+    lead: 'Night. Six researchers are held in a camp on the far bank of a river. You have night vision and a laser that shows where the bullet will land. Howling monkeys cover the sound of your rifle. In the quiet, one shot alerts all 14 terrorists.',
+    goals: { ridge: 'Press N for night vision. Get to the edge of the rock and lie down', ...calm }, lost,
+  },
 };
-export const isMap = (s: string | null): s is MapId => s === 'desert' || s === 'warehouse' || s === 'ship';
+export const isMap = (s: string | null): s is MapId => s === 'desert' || s === 'warehouse' || s === 'ship' || s === 'jungle';

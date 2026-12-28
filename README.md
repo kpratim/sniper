@@ -1,6 +1,6 @@
 # Dead Road
 
-Three sniper missions for desktop browsers (Desert, Warehouse and Ship), built with three.js (WebGPU, with a WebGL2 fallback). Story and radio script: [docs/STORY.md](docs/STORY.md). Asset sources: [CREDITS.md](CREDITS.md).
+Four sniper missions for desktop browsers (Desert, Warehouse, Ship and Jungle), built with three.js (WebGPU, with a WebGL2 fallback). Story and radio script: [docs/STORY.md](docs/STORY.md). Asset sources: [CREDITS.md](CREDITS.md).
 
 ## Run
 
@@ -22,9 +22,10 @@ Then open http://localhost:5188. `npm run build` type-checks and writes a static
 | Wheel | Zoom, 6x to 64x |
 | Space | Hold breath |
 | R | Reload |
+| N | Night vision on or off (Jungle) |
 | Esc or P | Pause |
 
-The rifle is zeroed at 600 m. Reticle ticks are true milliradians at every zoom level.
+The rifle is zeroed at 600 m, except on Jungle, where a laser sets the sight (see below). Reticle ticks are true milliradians at every zoom level.
 
 The bullet flies straight: there is no wind to allow for.
 
@@ -32,7 +33,7 @@ The last kill of the mission plays as a slow-motion close-up of three to four se
 
 ## Story
 
-"Start story" plays Desert, Warehouse and Ship in order, with a page of story before each and the ledger after it: 18 names, the saved ones crossed out. You can leave it and continue later from the title screen. Each mission can also be played alone.
+"Start story" plays Desert, Warehouse and Ship in order, with a page of story before each and the ledger after it: 18 names, the saved ones crossed out. You can leave it and continue later from the title screen. Each mission can also be played alone. Jungle is not part of the story.
 
 ## Missions
 
@@ -41,13 +42,21 @@ The last kill of the mission plays as a slow-motion close-up of three to four se
 | Desert | In five trucks on the road | Stops the trucks, hit or miss |
 | Warehouse | In an old storage hall with an open front | Goes unheard while the train passes. Otherwise it alerts everyone |
 | Ship | On the deck of a freighter at anchor | The same, with a pump on board instead of a train |
+| Jungle | In a camp on the far bank of a river, at night | The same, with howling monkeys instead of a train |
 
-The mission is chosen on the title screen, which loads that map. The browser remembers the choice. Only Desert has vehicles and explosions.
+The mission is chosen on the title screen, which loads that map. The browser remembers the choice. Only Desert has vehicles.
 
 ## Rules
 
 - Kill all 14 terrorists. The six hostages have a green outline in the scope.
 - Hitting a hostage, or killing one with an explosion, ends the mission at once.
+- Every fuel drum bursts at one hit. On Desert, the drums on the scout truck take the truck with them. On the other maps, a pallet of drums kills those right beside it, takes away the cover it gave and alerts everyone, even under noise. Drums on a shelf set off the ones next to them.
+
+## Jungle
+
+- **Night vision:** N switches it on and off. People and monkeys are hard to see without it. The green outline of the hostages works both ways.
+- **Laser:** in the scope, a red dot shows where the bullet lands, up to 670 m away, and the distance is shown beside it. There is no need to aim higher for distance.
+- **Monkeys:** eight howler monkeys sit in the trees by the camp. They can be shot, and this is a goal, not a rule: the mission can be won without it. The others jump away. A monkey shot while they howl makes the howling go on for 6 s more. A shot in the quiet still alerts everyone.
 
 ## Levels
 
@@ -63,12 +72,12 @@ Chosen on the title screen, for the story and for single missions.
 
 Each mission has four goals. They count only when the mission is won, on any level, and can be collected over several wins.
 
-| Desert | Warehouse | Ship |
-|---|---|---|
-| Save the ledger | 5 quiet kills | 7 quiet kills |
-| 80% accuracy | Save the radio | Find the Broker within 20 s |
-| Under 3 minutes | Stop a witness | The marksman never fires |
-| Never be hit | Never be hit | 80% accuracy |
+| Desert | Warehouse | Ship | Jungle |
+|---|---|---|---|
+| Save the ledger | 5 quiet kills | 7 quiet kills | 6 quiet kills |
+| 80% accuracy | Save the radio | Find the Broker within 20 s | Shoot 5 monkeys |
+| Under 3 minutes | Stop a witness | The marksman never fires | The marksman never fires |
+| Never be hit | Never be hit | 80% accuracy | Never be hit |
 
 - The Broker counts as found in time if he falls before the search begins.
 - A witness is stopped when he falls before the red ring runs out.
@@ -76,7 +85,7 @@ Each mission has four goals. They count only when the mission is won, on any lev
 
 Results are kept in the browser (`deadroad.best`), and so is the level (`deadroad.level`).
 
-## Quiet kills (Warehouse and Ship)
+## Quiet kills (all maps but Desert)
 
 Until the alarm, the scope shows:
 
@@ -109,27 +118,30 @@ Saved evidence (`deadroad.clues`) and the story (`deadroad.story`) are kept in t
 | `HUNT` | `src/game/roles.ts` | Seconds until each radio line while the Broker is searched for; the last two are hints |
 | `STARE` | `src/game/roles.ts` | How close and how long the crosshair has to rest on the Broker before he draws his pistol |
 | `LEVELS` | `src/game/goals.ts` | What each level changes, compared with Normal |
-| `GOAL` | `src/game/goals.ts` | What the goals ask for: time, accuracy, seconds to find the Broker, quiet kills |
+| `GOAL` | `src/game/goals.ts` | What the goals ask for: time, accuracy, seconds to find the Broker, quiet kills, monkeys |
 | `RESCUE` | `src/game/threat.ts` | How fast they get accurate, how accurate, and damage per hit |
 | `PACE` | `src/game/hostile.ts` | Seconds they stay up to shoot and down in cover |
 | `SHIELD` | `src/game/hostile.ts` | How far a terrorist shows from behind a hostage, m |
 | `NOISE` | `src/game/notice.ts` | Seconds of noise that covers a shot, and of quiet between |
 | `NOTICE` | `src/game/notice.ts` | How far they notice a falling man or a body, how wide they see, and seconds until a witness shouts |
 | `HANDLING` | `src/game/player.ts` | Seconds between two shots, and to change an empty magazine |
-| `FUSE` | `src/game/harm.ts` | Hits before fuel or ammunition blows up |
+| `FUSE` | `src/game/harm.ts` | Hits before a truck's fuel tank or ammunition blows up |
+| `BURST` | `src/game/drums.ts` | How hard fuel drums burst on all maps but Desert, and how far they set each other off |
+| `LASER` | `src/game/ballistics.ts` | How far the laser sets the sight, m |
+| `FRIGHT` | `src/game/monkeys.ts` | What scares the monkeys, how long they howl when one is shot, and how big a target they are |
 
-Loudness of the train, the pump, the sea, the sea wind, the hall echo and the low tone of danger: `PLACE` in `src/audio/audio.ts`.
+Loudness of the train, the pump, the howling, the night insects, the sea, the sea wind, the hall echo and the low tone of danger: `PLACE` in `src/audio/audio.ts`.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
 | `src/game` | Ballistics, hit zones, convoy, people's behaviour, threat model, who notices what before the alarm (`notice.ts`), the special men (`roles.ts`), evidence carried between missions (`clues.ts`), chapters, story pages and the ledger (`story.ts`), levels, goals and best results (`goals.ts`), mission state, who a shot can hurt, falling bodies, kill camera |
-| `src/maps` | Warehouse and Ship: mission texts, solid blocks, positions of people, paths, what stops a bullet |
-| `src/world` | Desert terrain, rocks and plants, sky, ruin, power line; how the warehouse and the ship are drawn |
+| `src/maps` | Warehouse, Ship and Jungle: mission texts, solid blocks, positions of people, paths, what stops a bullet |
+| `src/world` | Desert terrain, rocks and plants, sky, ruin, power line; how the warehouse and the ship are drawn; fuel drums that burst (`drums.ts`); the jungle and its plants (`jungle.ts`, `plants.ts`), monkeys and laser |
 | `src/models` | Trucks, people, rifle, poses |
 | `src/materials` | Terrain, truck paint, cloth and scan shaders; steel, concrete, wood, ground and sea (`buildMaterial.ts`) |
-| `src/lighting` | Sun and shadow cascades, time of day per map (`mood.ts`), haze, temporal upscaling, colour grade |
+| `src/lighting` | Sun and shadow cascades, time of day per map (`mood.ts`), night sky (`night.ts`), haze, temporal upscaling, colour grade |
 | `src/fx`, `src/audio`, `src/ui` | Particles, explosions, blood (`blood.ts`), sparks and bullet holes, synthesised sound (sea, wind and echoes per map in `places.ts`), HUD and menus |
 | `scripts` | Asset download, compression, and the generators for trucks, people, ruin and smoke |
 

@@ -8,8 +8,8 @@ export const QUALITY: Record<Quality, { scale: number; shadow: number; ao: boole
   ultra: { scale: 1, shadow: 2048, ao: true, blur: 10, pixelRatio: 1.5 },
 };
 
-/** Desert costs about twice as much per pixel, so High draws at most this many pixels per window pixel, along each side. */
-const DESERT_DETAIL = 0.75;
+/** Desert and Jungle cost about twice as much per pixel, so High draws at most this many pixels per window pixel there, along each side. */
+const HEAVY: readonly MapId[] = ['desert', 'jungle'], HEAVY_DETAIL = 0.75;
 /** Detail is never lowered below this part of the canvas: the temporal filter cannot rebuild a sharp picture from less. */
 const LEAST = 0.5;
 /** Mean frame time, in ms, above which the picture is made smaller. Desert on an M1 takes about 19. */
@@ -21,7 +21,7 @@ const STEPS = [{ detail: 1, output: 1 }, { detail: 0.88, output: 1 }, { detail: 
 /** Canvas pixels per window pixel, and drawn pixels per canvas pixel, for a screen and a number of steps given up. */
 export function sizing(q: Quality, map: MapId, screenRatio: number, step = 0): { ratio: number; scale: number } {
   const c = QUALITY[q], s = STEPS[Math.min(step, STEPS.length - 1)], full = Math.min(screenRatio, c.pixelRatio);
-  const scale = q === 'high' && map === 'desert' ? Math.min(c.scale, DESERT_DETAIL / full) : c.scale;
+  const scale = q === 'high' && HEAVY.includes(map) ? Math.min(c.scale, HEAVY_DETAIL / full) : c.scale;
   return { ratio: full * s.output, scale: Math.max(Math.min(scale, LEAST), scale * s.detail) };
 }
 

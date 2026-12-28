@@ -13,7 +13,7 @@ export function segCapsule(p: P3, q: P3, a: P3, b: P3, r: number): number {
   const wx = p.x - a.x, wy = p.y - a.y, wz = p.z - a.z;
   const A = dx * dx + dy * dy + dz * dz, B = dx * ex + dy * ey + dz * ez, C = ex * ex + ey * ey + ez * ez, D = dx * wx + dy * wy + dz * wz, E = ex * wx + ey * wy + ez * wz, den = A * C - B * B;
   let s = den > 1e-9 ? (B * E - C * D) / den : 0; s = Math.min(1, Math.max(0, s));
-  let u = C > 1e-9 ? (B * s + E) / C : 0;
+  let u = C > 1e-9 ? (B * s + E) / C : -1; // a capsule of no length is a ball
   if (u < 0 || u > 1) { u = Math.min(1, Math.max(0, u)); s = Math.min(1, Math.max(0, (B * u - D) / (A || 1e-9))); }
   const d = Math.hypot(wx + dx * s - ex * u, wy + dy * s - ey * u, wz + dz * s - ez * u);
   if (d > r) return -1;

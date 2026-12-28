@@ -51,6 +51,10 @@ export class Notice {
   }
   /** Wren fired. Without noise to cover it, everyone hears. */
   shot() { if (!this.covered) this.alarm ??= 'shot'; }
+  /** The noise that is on goes on for `s` more seconds, up to one full round. */
+  longer(s: number) { if (!this.covered) return; const n = Math.floor((this.time - NOISE.first) / (NOISE.loud + NOISE.quiet)); this.time = Math.max(NOISE.first + n * (NOISE.loud + NOISE.quiet), this.time - s); }
+  /** Something blew up. No noise covers that. */
+  blast() { this.alarm ??= 'shot'; }
   /** A man was hit at `p` and dropped. Returns those who saw. */
   fell(id: number, p: P3, eyes: Eyes[], clear: Clear) { this.witnesses.delete(id); return this.each(eyes.filter((e) => e.id !== id), (e) => (sees(e, p, NOTICE.fall, clear) ? p : undefined)); }
   /** A bullet landed at `p`. Returns those it was too close to. */

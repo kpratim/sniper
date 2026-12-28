@@ -11,6 +11,8 @@ export const atmos = {
   /** Strength of the photographed sky, and of the photographed hall. */ uSky: uniform(1), uHall: uniform(1),
   /** Colour below the horizon, which lights things from beneath. */ uGround: uniform(new Color(0.62, 0.45, 0.29)),
   /** A roofed hall that is open toward +Z: two corners, and how dark it gets at the back (1 = no hall). */ uRoomLo: uniform(new Vector3(0, 0, 0)), uRoomHi: uniform(new Vector3(0, 0, 0)), uRoomDark: uniform(1),
+  /** Strength of sun or moon compared with a full sun, for leaves and smoke. */ uDay: uniform(1),
+  /** Night vision, 0 to 1: warm bodies stand out a little through it. */ uWarm: uniform(0),
   uFogDensity: uniform(0.000062),
   uCurVP: uniform(new Matrix4()),
   uPrevVP: uniform(new Matrix4()),

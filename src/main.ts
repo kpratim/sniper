@@ -53,7 +53,7 @@ async function boot() {
   ui.loading(world.site ? 'Loading the people' : 'Loading trucks and crews');
   const trucks = world.site ? null : new TruckKit(), people = new PeopleKit(world.noise);
   const [, , atlas] = await Promise.all([trucks?.load(assets), people.load(assets), Particles.loadAtlas()]);
-  const fx = new Effects(atlas, world.noise, !world.site); scene.add(fx.root); if (world.mood) { fx.dust = world.mood.dust; fx.dusty = world.mood.dusty; }
+  const fx = new Effects(atlas, world.noise, !world.site || !!brief.night); scene.add(fx.root); if (world.mood) { fx.dust = world.mood.dust; fx.dusty = world.mood.dusty; }
   const post = new Post(renderer, scene, camera, quality, map, people.marks);
   const input = new Input(renderer.domElement);
   const game = new Game(scene, world, sun, post.u, fx, audio, ui, trucks, people, brief); game.clues = ui.clues;
@@ -107,7 +107,7 @@ async function boot() {
   const frame = (dt: number) => {
     // Effects run on simulated time, which the kill camera slows down.
     let fxDt = dt;
-    if (mode === 'play' || mode === 'end') { fxDt = simulate(dt); const film = game.cine.active; ui.frame(film ? 0 : dt, mode === 'play' && game.player.scoped && !film, camera.fov); }
+    if (mode === 'play' || mode === 'end') { fxDt = simulate(dt); const film = game.cine.active; ui.frame(film ? 0 : dt, mode === 'play' && game.player.scoped && !film, camera.fov, game.range); }
     else if (mode === 'menu') { menuT += dt; look(3.1 + Math.sin(menuT * 0.07) * 0.5, 1.25, -1.6, 1.4, world.site ? 38.6 : 1.9, -30, 44); }
     if (mode !== 'pause') render(fxDt);
   };
@@ -148,7 +148,7 @@ async function boot() {
     if (near < 1) look(0, 3, 9, 0, 0, -100); else look(0, 1, -6, there.x, 1, there.z, 4, 250);
     if (!world.site) { fx.explosion(0, heightAt(0, -30), -30, 0.4); fx.explosion(330, heightAt(330, -612), -612, 0.4); } fx.tracer(new Vector3(0, 40, -20), new Vector3(0, 40, -600));
     for (const p of [new Vector3(0, heightAt(0, -30) + 1, -30), there]) { const way = new Vector3(0, -0.06, -1).normalize(); fx.blood.strike(p, way, 1); fx.blood.crater(p, way); fx.impact(p, 'metal', way); }
-    { const t = game.fleet.v[0]?.truck; if (t) { const c = t.position; fx.holes.add(t.chassis, t.skins, new Vector3(c.x, c.y + 0.8, c.z + 1), new Vector3(0, 0, -1)); } else fx.holes.mark(world.root, there, new Vector3(0, 0, 1)); }
+    { const t = game.fleet.v[0]?.truck; if (t) { const c = t.position; fx.holes.add(t.chassis, t.skins, new Vector3(c.x, c.y + 0.8, c.z + 1), new Vector3(0, 0, -1)); } else { fx.holes.mark(world.root, there, new Vector3(0, 0, 1)); world.drums?.warm(there); } }
     // The kill camera is the only view that shows fighters at full detail, so their first use is here.
     for (let i = 0; i < 4; i++) { [...game.hostiles, ...game.hostages].forEach((h) => h.rig.setLod(near > 1 ? 2 : i < 2 ? 0 : 1)); render(1 / 60); await new Promise((r) => setTimeout(r, 0)); }
   }

@@ -225,7 +225,7 @@ export class Hostile {
   private hide(bf: Battlefield, avoid: string) {
     const h = this.partner, site = bf.site!, was = this.nook; this.nook = null; this.then = 'cover';
     if (h?.alive) { const y = this.toward(h.pos, bf), s = Math.sin(y), c = Math.cos(y), way = this.walk(bf, h.pos.x - s * SHIELD.back - c * SHIELD.side, h.pos.z - c * SHIELD.back + s * SHIELD.side); if (way) { this.slot = 'shield'; this.path = way; return; } }
-    const free = site.map.slots.map((v, i) => ({ v, i, d: Math.hypot(v.x - this.pos.x, v.z - this.pos.z) + R(0, 5) })).filter((o) => !bf.taken.has(`s${o.i}`)).sort((a, b) => a.d - b.d);
+    const free = site.map.slots.map((v, i) => ({ v, i, d: Math.hypot(v.x - this.pos.x, v.z - this.pos.z) + R(0, 5) })).filter((o) => !bf.taken.has(`s${o.i}`) && !site.bare.has(o.i)).sort((a, b) => a.d - b.d);
     for (const { v, i } of free) { const way = this.walk(bf, v.x, v.z); if (!way) continue; this.slot = `s${i}`; bf.taken.add(this.slot); this.nook = v; this.path = way; if (avoid) bf.taken.delete(avoid); return; }
     if (avoid) { this.nook = was; return this.stay(avoid); }
     this.path = [];
@@ -239,6 +239,9 @@ export class Hostile {
   }
   /** Own cover just blew up. */
   scatter(bf: Battlefield) { if (this.alive && (this.state === 'cover' || this.state === 'aim' || this.state === 'open')) { this.state = 'run'; this.seek(bf); } }
+
+  /** The thing he hid behind is gone, or will be when he gets there. */
+  uncovered(bf: Battlefield) { if (this.alive && !this.hostage && this.slot[0] === 's' && bf.site!.bare.has(Number(this.slot.slice(1))) && ['cover', 'aim', 'open', 'run'].includes(this.state)) { this.state = 'run'; this.seek(bf); } }
 
   /** The first shot has been heard. Everyone takes a moment to react. */
   private startled(dt: number, bf: Battlefield) {

@@ -5,7 +5,7 @@ import type { Stats } from '../game/game.ts';
 import { HOSTAGES, type LoseReason } from '../game/mission.ts';
 import { MISSIONS, type MapId } from '../maps/index.ts';
 import { airtime, line, speaker, type LineId } from '../game/script.ts';
-import { CHAPTERS, complete, firstName, ledger, newStory, nextMap, note, page, type Story } from '../game/story.ts';
+import { CHAPTERS, complete, firstName, isChapter, ledger, newStory, nextMap, note, page, type Story } from '../game/story.ts';
 import { GOALS, LEVELS, accuracy, clock, noBests, type Award, type Level } from '../game/goals.ts';
 import type { Clues } from '../game/clues.ts';
 
@@ -13,6 +13,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: 
 export interface MenuActions { start: () => void; /** Starts the story from the beginning, or goes on with it. */ story: (fresh: boolean) => void; /** The first name in the ledger has been crossed out. */ close: () => void; resume: () => void; restart: () => void; again: () => void; quit: () => void; quality: (q: string) => void; map: (m: MapId) => void; level: (l: Level) => void; volume: (v: number) => void }
 const CONTROLS: [string, string][] = [['W A S D', 'Move'], ['Shift', 'Sprint'], [/Mac/.test(navigator.platform) ? 'C or Ctrl' : 'C', 'Prone or stand'], ['Right mouse', 'Scope: click or hold'], ['Left mouse', 'Fire (scoped)'], ['Wheel', 'Zoom 6x to 64x'], ['Space', 'Hold breath'], ['R', 'Reload'], ['Esc', 'Pause']];
 
+const NIGHT: [string, string] = ['N', 'Night vision'];
 const ART = `${import.meta.env.BASE_URL}assets/art/`;
 
 /** A man about to shout: where he is on the screen (-1 to 1) and the share of time left. */
@@ -68,27 +69,35 @@ export class Ui {
   }
 
   /** Reticle ticks are spaced by true milliradians for the current field of view. */
-  frame(dt: number, scoped: boolean, fov: number) {
+  frame(dt: number, scoped: boolean, fov: number, range: number | null = null) {
     if (this.subT > 0 && (this.subT -= dt) <= 0) this.sub.classList.remove('on');
     if (this.hitT > 0) { this.hitT -= dt; if (this.hitT <= 0) this.last = ''; }
-    const key = scoped ? `${fov.toFixed(3)} ${innerWidth} ${innerHeight} ${this.hitT > 0} ${this.eye} ${this.marks.map((m) => `${m.x.toFixed(3)},${m.y.toFixed(3)},${m.left.toFixed(2)}`)}` : '';
+    const key = scoped ? `${fov.toFixed(3)} ${innerWidth} ${innerHeight} ${this.hitT > 0} ${this.eye} ${range === null ? '' : Math.round(range)} ${this.marks.map((m) => `${m.x.toFixed(3)},${m.y.toFixed(3)},${m.left.toFixed(2)}`)}` : '';
     if (key === this.last) return; this.last = key;
     const c = this.reticle, g = c.getContext('2d')!, r = devicePixelRatio || 1, W = innerWidth, H = innerHeight;
     if (c.width !== Math.round(W * r) || c.height !== Math.round(H * r)) { c.width = Math.round(W * r); c.height = Math.round(H * r); }
     g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H);
     if (!scoped) return;
     const cx = Math.round(W / 2) + 0.5, cy = Math.round(H / 2) + 0.5, L = H * 0.385, X = Math.min(W * 0.44, H * 0.72), m = pixelsPerMil(fov, H), sub = m > 46 ? 0.2 : m > 20 ? 0.5 : 1;
-    g.strokeStyle = 'rgba(12,10,8,.86)'; g.lineWidth = 1; g.beginPath();
+    // At night the lines are lit, because black ones would be lost.
+    const night = !!this.brief.night, ink = night ? 'rgba(255,92,70,.62)' : 'rgba(12,10,8,.86)'; if (night) this.drawLaser(g, W, H, cx, cy, range);
+    g.strokeStyle = ink; g.lineWidth = 1; g.beginPath();
     g.moveTo(cx - X, cy); g.lineTo(cx - 5, cy); g.moveTo(cx + 5, cy); g.lineTo(cx + X, cy); g.moveTo(cx, cy - L); g.lineTo(cx, cy - 5); g.moveTo(cx, cy + 5); g.lineTo(cx, cy + L);
     for (let i = 1; i * sub * m < X; i++) { const d = i * sub * m, whole = Math.abs((i * sub) % 1) < 1e-6 || Math.abs((i * sub) % 1) > 1 - 1e-6, t = whole ? 4.5 : 2; for (const s of [-1, 1]) { g.moveTo(cx + s * d, cy - t); g.lineTo(cx + s * d, cy + t); if (d < L) { g.moveTo(cx - t, cy + s * d); g.lineTo(cx + t, cy + s * d); } } }
     g.stroke(); g.lineWidth = 2.4; g.beginPath(); for (const s of [-1, 1]) { g.moveTo(cx + s * X, cy); g.lineTo(cx + s * X * 0.72, cy); } g.moveTo(cx, cy + L); g.lineTo(cx, cy + L * 0.78); g.stroke();
-    if (m > 14) { g.fillStyle = 'rgba(12,10,8,.8)'; g.font = '500 11px "Barlow Condensed"'; g.textAlign = 'left'; for (let i = 2; i * m < L * 0.95; i += 2) g.fillText(String(i), cx + 8, cy + i * m + 3.5); }
-    g.fillStyle = '#e0231a'; g.beginPath(); g.arc(cx, cy, 1.7, 0, 7); g.fill();
+    if (m > 14) { g.fillStyle = night ? ink : 'rgba(12,10,8,.8)'; g.font = '500 11px "Barlow Condensed"'; g.textAlign = 'left'; for (let i = 2; i * m < L * 0.95; i += 2) g.fillText(String(i), cx + 8, cy + i * m + 3.5); }
+    if (!night) { g.fillStyle = '#e0231a'; g.beginPath(); g.arc(cx, cy, 1.7, 0, 7); g.fill(); }
     if (this.hitT > 0) { g.strokeStyle = this.hitKill ? '#e0231a' : 'rgba(255,250,240,.9)'; g.lineWidth = 1.6; g.beginPath(); for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.moveTo(cx + a * 8, cy + b * 8); g.lineTo(cx + a * 14, cy + b * 14); } g.stroke(); }
     if (this.eye) this.drawEye(g, cx + 34, cy - 30);
     for (const k of this.marks) this.drawMark(g, W, H, k);
   }
 
+  /** The beam from below, the dot where the bullet lands, and the distance. Without a distance there is nothing for the dot to rest on. */
+  private drawLaser(g: CanvasRenderingContext2D, W: number, H: number, cx: number, cy: number, range: number | null) {
+    const x0 = cx + W * 0.035, b = g.createLinearGradient(x0, H, cx, cy); b.addColorStop(0, 'rgba(255,40,24,.34)'); b.addColorStop(0.75, 'rgba(255,40,24,.13)'); b.addColorStop(1, 'rgba(255,40,24,0)'); g.fillStyle = b; g.beginPath(); g.moveTo(x0 - 3.5, H); g.lineTo(x0 + 3.5, H); g.lineTo(cx + 0.5, cy); g.lineTo(cx - 0.5, cy); g.fill();
+    if (range !== null) { const d = g.createRadialGradient(cx, cy, 0, cx, cy, 15); d.addColorStop(0, 'rgba(255,60,36,.85)'); d.addColorStop(0.3, 'rgba(255,40,24,.34)'); d.addColorStop(1, 'rgba(255,30,20,0)'); g.fillStyle = d; g.beginPath(); g.arc(cx, cy, 15, 0, 7); g.fill(); g.fillStyle = '#ffd9cf'; g.beginPath(); g.arc(cx, cy, 1.9, 0, 7); g.fill(); }
+    g.font = '600 19px "Barlow Condensed"'; g.textAlign = 'left'; const t = range === null ? 'no range' : `${Math.round(range)} m`; g.lineWidth = 4; g.strokeStyle = 'rgba(6,8,6,.75)'; g.strokeText(t, cx + 26, cy + 34); g.fillStyle = '#ff8a72'; g.fillText(t, cx + 26, cy + 34);
+  }
   /** Somebody would see this man fall. */
   private drawEye(g: CanvasRenderingContext2D, x: number, y: number) {
     g.lineWidth = 5; g.strokeStyle = 'rgba(12,10,8,.55)'; for (let i = 0; i < 2; i++) { g.beginPath(); g.moveTo(x - 13, y); g.quadraticCurveTo(x, y - 13, x + 13, y); g.quadraticCurveTo(x, y + 13, x - 13, y); g.closePath(); g.moveTo(x + 3.6, y); g.arc(x, y, 3.6, 0, 7); g.stroke(); g.lineWidth = 2; g.strokeStyle = '#ffc24d'; }
@@ -105,7 +114,7 @@ export class Ui {
   /** The page before a mission of the story. It stands in for the loading screen, and `ready` puts the button on it. */
   storyPage() {
     const p = page(this.map, this.clues); this.hud.hidden = true; this.screen.className = 'screen page on'; this.screen.style.backgroundImage = `linear-gradient(90deg, rgb(14 9 5 / .88), rgb(14 9 5 / .7) 40%, rgb(14 9 5 / 0) 82%), url(${ART}${this.brief.art}.webp)`; this.screen.replaceChildren(); this.last = 'x';
-    const d = el('div', 'panel', this.screen); el('p', 'part', d, `Part ${CHAPTERS.indexOf(this.map) + 1} of ${CHAPTERS.length}`); el('h2', '', d, p.title); for (const t of p.text) el('p', 'tale', d, t); this.status = el('p', 'status', d, ' '); this.status.setAttribute('role', 'status');
+    const d = el('div', 'panel', this.screen); el('p', 'part', d, `Part ${(CHAPTERS as readonly MapId[]).indexOf(this.map) + 1} of ${CHAPTERS.length}`); el('h2', '', d, p.title); for (const t of p.text) el('p', 'tale', d, t); this.status = el('p', 'status', d, ' '); this.status.setAttribute('role', 'status');
   }
   ready() { const d = this.status?.parentElement; this.status?.remove(); this.status = null; if (d) { this.button(d, 'Begin', () => this.act.start(), true); this.button(d, 'Quit to title', () => this.act.quit()); } }
   /** The Broker's book: 18 names, the saved ones crossed out. `fresh`: the six of this map have just been saved, so their lines are drawn one after another. */
@@ -124,7 +133,7 @@ export class Ui {
   play() { this.status = null; this.screen.style.backgroundImage = ''; this.screen.className = 'screen'; this.screen.replaceChildren(); this.hud.hidden = false; }
   private open(cls: string) { this.screen.style.backgroundImage = ''; this.screen.className = `screen ${cls} on`; this.screen.replaceChildren(); this.last = 'x'; return el('div', 'panel', this.screen); }
   private button(p: HTMLElement, t: string, f: () => void, primary = false) { const b = el('button', primary ? 'main' : '', p, t); b.type = 'button'; b.onclick = () => f(); if (primary) setTimeout(() => b.focus({ preventScroll: true }), 30); return b; }
-  private controls(p: HTMLElement) { const d = el('dl', 'keys', p); for (const [k, v] of CONTROLS) { el('dt', '', d, k); el('dd', '', d, v); } }
+  private controls(p: HTMLElement) { const d = el('dl', 'keys', p); for (const [k, v] of this.brief.night ? [...CONTROLS.slice(0, -1), NIGHT, ...CONTROLS.slice(-1)] : CONTROLS) { el('dt', '', d, k); el('dd', '', d, v); } }
   private settings(p: HTMLElement) {
     const s = el('div', 'set', p);
     const a = el('label', '', s, 'Quality'), q = el('select', '', a); for (const [v, t] of [['low', 'Low'], ['high', 'High'], ['ultra', 'Ultra']]) { const o = el('option', '', q, t); o.value = v; } q.value = this.quality; q.onchange = () => this.act.quality(q.value);
@@ -149,7 +158,7 @@ export class Ui {
     const u = el('ul', 'goals', p); u.setAttribute('aria-label', 'Goals');
     for (const g of GOALS[this.map]) { const on = met.includes(g.id), li = el('li', `${on ? 'met' : ''}${fresh.includes(g.id) ? ' new' : ''}`, u, g.text); if (on) el('span', 'sr', li, ', reached'); if (fresh.includes(g.id)) el('b', '', li, 'New'); }
   }
-  /** Three pictures to choose a mission from. */
+  /** The pictures to choose a mission from. */
   private missions(p: HTMLElement) {
     const d = el('div', 'maps', p); d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Mission');
     for (const m of Object.values(MISSIONS)) { const b = el('button', 'map', d); b.type = 'button'; b.style.backgroundImage = `linear-gradient(0deg, rgb(14 9 5 / .85), rgb(14 9 5 / 0) 60%), url(${ART}${m.art}.webp)`; b.setAttribute('aria-pressed', String(m.id === this.map)); this.card(b, m.id, m.name); b.onclick = () => { if (m.id !== this.map) this.act.map(m.id); }; }
@@ -168,8 +177,8 @@ export class Ui {
     el('h2', '', p, won ? this.brief.finish : why.title);
     if (won) {
       const d = el('dl', 'stats', p), row = (a: string, b: string) => { el('dt', '', d, a); el('dd', '', d, b); };
-      row('Hostages saved', `${s.saved} of ${HOSTAGES}`); row('Level', LEVELS[this.level].name); row('Time', `${clock(s.time)}${a?.record ? ', new best' : ''}`); row('Accuracy', `${accuracy(s)}%`); row('Longest shot', `${Math.round(s.longest)} m`); row('Headshots', String(s.heads)); if (this.brief.noise) row('Quiet kills', String(s.quiet)); if (this.brief.clue && s.clue) row(this.brief.clue.name, this.brief.clue[s.clue]); if (s.search !== null) row('The Broker', s.search > 0 ? `Found in ${Math.max(1, Math.round(s.search))} s` : 'Found early');
-      this.goals(p, a?.met ?? [], a?.fresh); this.button(p, 'Open the ledger', () => this.ledgerPage(true), true); this.button(p, 'Play again', () => this.act.restart());
+      row('Hostages saved', `${s.saved} of ${HOSTAGES}`); row('Level', LEVELS[this.level].name); row('Time', `${clock(s.time)}${a?.record ? ', new best' : ''}`); row('Accuracy', `${accuracy(s)}%`); row('Longest shot', `${Math.round(s.longest)} m`); row('Headshots', String(s.heads)); if (this.brief.noise) row('Quiet kills', String(s.quiet)); if (this.brief.night) row('Monkeys', String(s.monkeys)); if (this.brief.clue && s.clue) row(this.brief.clue.name, this.brief.clue[s.clue]); if (s.search !== null) row('The Broker', s.search > 0 ? `Found in ${Math.max(1, Math.round(s.search))} s` : 'Found early');
+      this.goals(p, a?.met ?? [], a?.fresh); const book = isChapter(this.map); if (book) this.button(p, 'Open the ledger', () => this.ledgerPage(true), true); this.button(p, 'Play again', () => this.act.restart(), !book);
     } else {
       el('p', 'lead', p, why.hint);
       this.button(p, 'Try again', () => this.act.again(), true); this.button(p, 'Restart from the beginning', () => this.act.restart());

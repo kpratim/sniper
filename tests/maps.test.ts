@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { SHIELD } from '../src/game/hostile.ts';
 import { HOSTAGES, TERRORISTS } from '../src/game/mission.ts';
 import { PERCH, inside } from '../src/maps/layout.ts';
+import { jungle } from '../src/maps/jungle.ts';
 import { ship } from '../src/maps/ship.ts';
 import { Site } from '../src/maps/site.ts';
 import { warehouse } from '../src/maps/warehouse.ts';
 
-const maps = [new Site(warehouse), new Site(ship)].map((s) => [s.map.id, s] as const);
+const maps = [new Site(warehouse), new Site(ship), new Site(jungle)].map((s) => [s.map.id, s] as const);
 const EYE = { x: 0, y: PERCH + 0.42, z: -6 };
 /** Which of these heights over the ground Wren can hit at a place. */
 const seen = (s: Site, x: number, z: number, heights: number[]) => { const h = s.height(x, z); return heights.filter((y) => s.clear(EYE, { x, y: h + y, z })); };

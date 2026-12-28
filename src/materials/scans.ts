@@ -1,6 +1,7 @@
 // Scanned surfaces (PBR sets: colour, normal, roughness, occlusion) and the ways to lay them on a shape.
 import type { Texture } from 'three/webgpu';
 import { tsl, type N } from '../core/tsl.ts';
+import type { MapId } from '../maps/layout.ts';
 import type { Assets, PackedTex } from '../core/assets.ts';
 
 const { texture, vec2, vec3, float, abs, pow, dot, max, normalize, normalView, normalWorldGeometry, normalGeometry, positionWorld, positionGeometry, dFdx, dFdy, Fn } = tsl;
@@ -8,12 +9,12 @@ const { texture, vec2, vec3, float, abs, pow, dot, max, normalize, normalView, n
 /** What each scan is used for, and its files in `public/assets/tex`. */
 const FILES = {
   paint: 'green_metal_rust', iron: 'corrugated_iron_02', plate: 'metal_plate', concrete: 'concrete_wall_007', floor: 'hangar_concrete_floor',
-  asphalt: 'asphalt_02', brick: 'factory_brick', felt: 'bitumen', planks: 'wood_planks', burlap: 'hessian_230',
+  asphalt: 'asphalt_02', brick: 'factory_brick', felt: 'bitumen', planks: 'wood_planks', burlap: 'hessian_230', soil: 'mud_cracked_dry_03', gravel: 'gravelly_sand',
 } as const;
 export type ScanName = keyof typeof FILES;
 export type Scans = Partial<Record<ScanName, PackedTex>> & { paint: PackedTex };
-export const MAP_SCANS: Record<'desert' | 'warehouse' | 'ship', ScanName[]> = {
-  desert: ['paint', 'planks'], warehouse: ['paint', 'iron', 'concrete', 'floor', 'asphalt', 'brick', 'felt', 'planks', 'burlap'], ship: ['paint', 'iron', 'plate', 'felt', 'planks', 'burlap'],
+export const MAP_SCANS: Record<MapId, ScanName[]> = {
+  desert: ['paint', 'planks'], warehouse: ['paint', 'iron', 'concrete', 'floor', 'asphalt', 'brick', 'felt', 'planks', 'burlap'], ship: ['paint', 'iron', 'plate', 'felt', 'planks', 'burlap'], jungle: ['paint', 'concrete', 'planks', 'burlap', 'soil', 'gravel'],
 };
 export async function loadScans(assets: Assets, names: ScanName[]): Promise<Scans> {
   return Object.fromEntries(await Promise.all(names.map(async (n) => [n, await assets.texture(FILES[n])]))) as Scans;

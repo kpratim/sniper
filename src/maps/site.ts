@@ -20,6 +20,12 @@ export class Site {
     this.nav = new Nav(...map.area, (x, z) => this.height(x, z), room);
   }
 
+  /** Hiding places that have lost their cover. */ readonly bare = new Set<number>();
+  /** Something low is all that is left of a block. */
+  flatten(b: Block, h: number) { this.solids[this.map.blocks.indexOf(b)].hi[1] = h; this.map.slots.forEach((v, i) => { if (!v.out && v.z < b.z && inside(b, v.x, v.z, 0.5)) this.bare.add(i); }); }
+  /** Puts every block back. */
+  mend() { this.bare.clear(); this.map.blocks.forEach((b, i) => (this.solids[i].hi[1] = b.h)); }
+
   /** Highest thing to stand on at a place, or the highest one not above `y`. */
   height(x: number, z: number, y = Infinity): number {
     let h = this.map.floor(x, z); if (h > y + 0.3) h = this.map.bed?.(x, z) ?? h;

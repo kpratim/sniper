@@ -59,7 +59,7 @@ export class Particles {
       const dir = normalize(vW.sub(cameraPosition)).toVar();
       const toward = max(dot(dir, atmos.uSunDir), 0);
       // Front-lit, sky-lit and back-lit terms. Forward scatter makes dust glow when looking into the sun.
-      const lit = atmos.uSunColor.mul(mix(t.r.mul(3.4), t.b.mul(2.2).add(pow(toward, 5).mul(6).mul(t.b)), smoothstep(-0.2, 0.7, dot(dir, atmos.uSunDir)))).add(vec3(0.42, 0.55, 0.78).mul(t.g).mul(0.95)).add(vec3(0.5, 0.33, 0.18).mul(0.35));
+      const lit = atmos.uSunColor.mul(mix(t.r.mul(3.4), t.b.mul(2.2).add(pow(toward, 5).mul(6).mul(t.b)), smoothstep(-0.2, 0.7, dot(dir, atmos.uSunDir)))).add(vec3(0.42, 0.55, 0.78).mul(t.g).mul(0.95)).add(vec3(0.5, 0.33, 0.18).mul(0.35)).mul(atmos.uDay);
       const soft = smoothstep(0, 1, vW.y.sub(vC.w).div(max(vS.mul(0.4), 0.02)));
       const a = clamp(t.a.mul(vB.a).mul(soft).mul(smoothstep(0.5, 3.2, vW.sub(cameraPosition).length())), 0, 0.985).toVar();
       const smoke = vB.rgb.mul(lit).toVar();

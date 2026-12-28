@@ -1,8 +1,11 @@
 // Radio lines. docs/STORY.md holds the same script with stage directions.
 import type { MapId } from '../maps/layout.ts';
 
-export type LineId = 'open1' | 'open2' | 'open3' | 'sight1' | 'sight2' | 'watch' | 'unheard' | 'seen' | 'spotted' | 'ledger' | 'log' | 'train' | 'spotter' | 'spotterDown' | 'officer' | 'officerDown' | 'glint' | 'again' | 'marksmanDown' | 'burning' | 'bookSaved' | 'bookLost' | 'smashing' | 'radioSaved' | 'radioLost' | 'nearRuin' | 'stopped' | 'green' | 'shield' | 'fuel' | 'found' | 'three' | 'voice' | 'known' | 'taunt' | 'aboard' | 'early' | 'last1' | 'last2' | 'last3' | 'last4' | 'last5' | 'endFound' | 'end' | 'escaped' | 'hostage' | 'blast' | 'killed';
+export type LineId = 'goggles' | 'laser' | 'monkey' | 'open1' | 'open2' | 'open3' | 'sight1' | 'sight2' | 'watch' | 'unheard' | 'seen' | 'spotted' | 'ledger' | 'log' | 'train' | 'spotter' | 'spotterDown' | 'officer' | 'officerDown' | 'glint' | 'again' | 'marksmanDown' | 'burning' | 'bookSaved' | 'bookLost' | 'smashing' | 'radioSaved' | 'radioLost' | 'nearRuin' | 'stopped' | 'green' | 'shield' | 'fuel' | 'found' | 'three' | 'voice' | 'known' | 'taunt' | 'aboard' | 'early' | 'last1' | 'last2' | 'last3' | 'last4' | 'last5' | 'endFound' | 'end' | 'escaped' | 'hostage' | 'blast' | 'killed';
 export const LINES: Record<LineId, string> = {
+  goggles: "You won't see much out there. Press N for your night vision.",
+  laser: 'The laser is on. The bullet goes where the red dot is.',
+  monkey: 'That was a monkey, Kite. The rest will be loud for a while.',
   open1: 'Kite, this is Oda. They have six of ours. Aid workers.',
   open2: 'Five trucks on the Dead Road. You are the only one close enough.',
   open3: 'Get to the crest and get low.',
@@ -52,7 +55,7 @@ export const LINES: Record<LineId, string> = {
   blast: 'The blast caught one of ours.',
   killed: 'Kite? ...Kite, answer me.',
 };
-/** Lines that differ on the other two maps. */
+/** Lines that differ on the other maps. */
 const OTHER: Record<MapId, Partial<Record<LineId, string>>> = {
   desert: {},
   warehouse: {
@@ -72,6 +75,15 @@ const OTHER: Record<MapId, Partial<Record<LineId, string>>> = {
     sight2: "They're pumping out the hold. While the pump runs, they won't hear your rifle.",
     stopped: "They heard that. They're running for cover.",
     end: "All six. A boat's on its way to them. Come home, Kite.",
+  },
+  jungle: {
+    open1: 'Kite, this is Oda. They took the research station up the river. Six people.',
+    open2: 'The camp is on the far bank. There is no way to walk in without being heard.',
+    open3: 'Get to the edge of the rock and get low.',
+    sight1: "There's the camp. Fourteen of them, and they don't know you're there.",
+    sight2: "Hear the howler monkeys? While they howl, nobody will hear your rifle.",
+    stopped: "They heard that. They're running for cover.",
+    end: 'All six. A boat is coming up the river for them. Come home, Kite.',
   },
 };
 export const line = (map: MapId, id: LineId) => OTHER[map][id] ?? LINES[id];

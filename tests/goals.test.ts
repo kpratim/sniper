@@ -3,7 +3,7 @@ import type { Stats } from '../src/game/game.ts';
 import { GOALS, LEVELS, accuracy, award, clock, isLevel, noBests, readBests, type Level } from '../src/game/goals.ts';
 import { RESCUE, Threat } from '../src/game/threat.ts';
 
-const stats = (s: Partial<Stats> = {}): Stats => ({ time: 200, shots: 20, hits: 14, heads: 0, longest: 600, saved: 6, quiet: 0, clue: null, search: null, wounds: 2, stopped: 0, sniped: 1, ...s });
+const stats = (s: Partial<Stats> = {}): Stats => ({ time: 200, shots: 20, hits: 14, heads: 0, longest: 600, saved: 6, quiet: 0, clue: null, search: null, wounds: 2, stopped: 0, sniped: 1, monkeys: 0, ...s });
 const met = (map: keyof typeof GOALS, s: Partial<Stats>) => GOALS[map].filter((g) => g.met(stats(s))).map((g) => g.id);
 
 describe('levels', () => {
@@ -16,10 +16,11 @@ describe('levels', () => {
 
 describe('goals', () => {
   it('are four different ones on each map', () => { for (const g of Object.values(GOALS)) { expect(g.length).toBe(4); expect(new Set(g.map((x) => x.id)).size).toBe(4); } });
-  it('are not met by an ordinary win', () => { for (const m of ['desert', 'warehouse', 'ship'] as const) expect(met(m, {})).toEqual([]); });
+  it('are not met by an ordinary win', () => { for (const m of ['desert', 'warehouse', 'ship', 'jungle'] as const) expect(met(m, {})).toEqual([]); });
   it('on the Desert', () => { expect(met('desert', { clue: 'saved' })).toEqual(['clue']); expect(met('desert', { clue: 'lost', hits: 16 })).toEqual(['sharp']); expect(met('desert', { time: 179.9, wounds: 0 })).toEqual(['fast', 'unhurt']); expect(met('desert', { time: 180 })).toEqual([]); });
   it('in the Warehouse', () => { expect(met('warehouse', { quiet: 4, stopped: 1 })).toEqual(['witness']); expect(met('warehouse', { quiet: 5, clue: 'saved', wounds: 0 })).toEqual(['quiet', 'clue', 'unhurt']); });
   it('on the Ship', () => { expect(met('ship', { quiet: 7, search: 20, sniped: 0, hits: 20 })).toEqual(['quiet', 'broker', 'marksman', 'sharp']); expect(met('ship', { search: 20.1 })).toEqual([]); expect(met('ship', { search: 0 })).toEqual(['broker']); });
+  it('in the Jungle', () => { expect(met('jungle', { quiet: 6, monkeys: 5, sniped: 0, wounds: 0 })).toEqual(['quiet', 'monkeys', 'marksman', 'unhurt']); expect(met('jungle', { quiet: 5, monkeys: 4 })).toEqual([]); });
   it('judge accuracy by the number the results show', () => { expect(accuracy(stats({ shots: 0, hits: 0 }))).toBe(0); expect(accuracy(stats({ shots: 5, hits: 7 }))).toBe(100); expect(accuracy(stats({ shots: 93, hits: 74 }))).toBe(80); expect(met('desert', { shots: 93, hits: 74 })).toEqual(['sharp']); });
 });
 

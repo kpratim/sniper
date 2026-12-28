@@ -40,6 +40,15 @@ export function zeroAngle(range = ZERO_RANGE): number {
   return a;
 }
 
+/** The laser measures up to this many metres: a little past the camp, so that aiming over a man's shoulder at the far hills does not lift the bullet into somebody else. */
+export const LASER = 670;
+/** Angle to fire at so that the bullet crosses the sight line at `range` metres, while looking `pitch` up or down. */
+export function launchAngle(range: number, pitch: number): number {
+  const r = Math.min(range, LASER), want = SIGHT_HEIGHT + r * Math.tan(pitch); let a = pitch;
+  for (let i = 0; i < 6; i++) a += (want - trajectory(r, a, DRAG, MUZZLE_SPEED, 1 / 480).y) / r;
+  return a;
+}
+
 export const BASE_FOV = 50;
 /** Vertical field of view, degrees, at a scope magnification. */
 export const scopeFov = (zoom: number) => (2 * Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) / zoom) * 180) / Math.PI;
