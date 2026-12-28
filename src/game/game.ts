@@ -1,0 +1,353 @@
+import type { Shove } from './ragdoll.ts';
+import { KillCam, pickView, type Stage, type View } from './killcam.ts';
+import { Vector3, type PerspectiveCamera, type Scene } from 'three/webgpu';
+import type { Audio } from '../audio/audio.ts';
+import type { Input } from '../core/input.ts';
+import { clamp, lerp } from '../core/math.ts';
+import { AMOUNT } from '../fx/blood.ts';
+import type { Effects } from '../fx/effects.ts';
+import type { Sun } from '../lighting/sun.ts';
+import { PeopleKit } from '../models/people.ts';
+import { TRUCK_SPEC, type TruckKit } from '../models/truck.ts';
+import type { Ui } from '../ui/ui.ts';
+import type { Mission as Brief } from '../maps/index.ts';
+import { heightAt, roadZ } from '../world/heightfield.ts';
+import { RUIN_X, STOP_LINE_X } from '../world/site.ts';
+import type { World } from '../world/world.ts';
+import { SIGHT_HEIGHT, stepShot, zeroAngle, MUZZLE_SPEED, type Shot } from './ballistics.ts';
+import { SIGHT_X, allStopped, escaped } from './convoyModel.ts';
+import { Fleet } from './fleet.ts';
+import { segBox } from './hits.ts';
+import { Hostile, type Battlefield, type Part } from './hostile.ts';
+import { HOSTAGES, Halt, Mission, TERRORISTS, type Act, type LoseReason } from './mission.ts';
+import { FIRST, HANDLING, MAG, Player } from './player.ts';
+import type { LineId } from './script.ts';
+import { blastDamage, bulletHurts } from './harm.ts';
+import { RESCUE, SEARCH_TIME, Threat } from './threat.ts';
+
+export interface Stats { time: number; shots: number; hits: number; heads: number; longest: number; saved: number }
+/** `spent`: has already gone through a terrorist, so it can no longer hurt a hostage. */
+interface Bullet { s: Shot; from: Vector3; energy: number; age: number; seen: Set<object>; spent: boolean; /** Metres since the last puff of wake. */ trail: number }
+interface Pending { t: number; run: () => void }
+const DAMAGE = { head: 220, torso: 135, limb: 56 } as const;
+const ZERO = zeroAngle();
+const _a = new Vector3(), _d = new Vector3();
+const R = (a: number, b: number) => a + Math.random() * (b - a);
+/** Bullets fly through still air: drift of a hand's width beside a hostage would be a trap nobody could see. */
+const CALM = { x: 0, y: 0, z: 0 };
+/** Hostages have no protection, so a blast reaches them from further away. */
+type Place = [seat: [number, number, number], spot: [number, number]];
+/** Hostages under the hauler's canvas, and where on the ridge side each is put once they are down. The first is held as a shield. */
+const HAULER_BED: Place[] = [[[-1.95, 0.7, 0.36], [4.3, 2.7]], [[-1.95, 0.7, -0.36], [5.9, 2.3]], [[-1.0, 0.7, 0.36], [2.7, 2.9]], [[-1.0, 0.7, -0.36], [-3.7, 2.5]]];
+
+/** Clicks up to this many seconds too early are kept. */
+const EARLY = 0.3;
+export class Game {
+  mission = new Mission();
+  readonly player: Player;
+  readonly fleet: Fleet;
+  /** Terrorists, hostages, and both together. */ readonly hostiles: Hostile[] = []; readonly hostages: Hostile[] = []; private people: Hostile[] = [];
+  readonly threat = new Threat();
+  stats: Stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0 };
+  /** 0 to 1: darkens the view when a hostage is lost. */ veil = 0;
+  /** Called once with the result after the closing beat. */
+  onEnd: (won: boolean, reason: LoseReason | null, stats: Stats) => void = () => {};
+  bullets: Bullet[] = [];
+  /** The drivers have been told to stop, and when. */ halt = new Halt(); private stoppedAt = 0; private hostageLost: 'hostage' | 'blast' | null = null;
+  private later: Pending[] = [];
+  private bf: Battlefield;
+  private clock = 0; private endT = -1; private ended = false;
+  private said = new Set<LineId>();
+  readonly cine = new KillCam();
+  /** A shot asked for just before the rifle was ready. */ private queued = false;
+  /** Solid things on this map, if it has no trucks. */ get site() { return this.world.site; }
+  /** Everyone killed in the current step. */ private struck: { h: Hostile; shove: Shove | null }[] = [];
+
+
+  constructor(private scene: Scene, private world: World, private sun: Sun, private post: any, readonly fx: Effects, private audio: Audio, private ui: Ui, trucks: TruckKit | null, kit: PeopleKit, readonly brief: Brief) {
+    const site = world.site, map = site?.map;
+    this.player = new Player(kit, world.blockers); if (map) this.player.limits = map.limits; scene.add(this.player.fig.rig);
+    this.player.onStep = (run) => { audio.step(run); if (run) fx.kick(this.player.pos.x, this.player.pos.z, 0.1, 0, 0, 0.14, 0.7); };
+    this.fleet = new Fleet(scene, trucks, world.noise, fx);
+    this.fleet.onExplode = (i, x, y, z, p) => this.truckBlown(i, x, y, z, p);
+    let n = 0;
+    const board = (t: number, seat: [number, number, number], part: Part) => { const h = new Hostile(kit, part.spot ? this.hostages.length : n++, t, seat, part); (part.spot ? this.hostages : this.hostiles).push(h); return h; };
+    this.fleet.v.forEach((v, t) => {
+      const s = TRUCK_SPEC[v.truck.kind], captive = s.crew;
+      // The scout's fuel drum is at its tail, so its hostage is kept at the front.
+      // The driver sits on the ridge side, where a careful shot can reach him. One rear seat of each crew cab holds a hostage.
+      const crew = s.seats.map((seat, k) => board(t, seat, captive && k === 3 ? { spot: v.truck.kind === 'scout' ? [-4.9, 2.6] : [3.4, 2.5] } : { driver: k === 1 }));
+      s.bed.forEach((seat) => board(t, seat, { gunner: !!s.gun }));
+      if (captive) crew[2].hold(crew[3]);
+      if (v.truck.kind === 'hauler') crew[0].hold(HAULER_BED.map(([seat, spot], order) => board(t, seat, { spot, order }))[0]);
+    });
+    if (map) {
+      // Hostages first: a man who uses one as a shield needs to know which.
+      map.hostages.forEach((post, i) => this.hostages.push(new Hostile(kit, i, -1, [0, 0, 0], { post, captive: true })));
+      map.terrorists.forEach((post, i) => { const h = new Hostile(kit, i, -1, [0, 0, 0], { post }); this.hostiles.push(h); if (post.shield !== undefined) h.hold(this.hostages[post.shield]); });
+    }
+    if (this.hostiles.length !== TERRORISTS || this.hostages.length !== HOSTAGES) throw new Error(`built ${this.hostiles.length} terrorists and ${this.hostages.length} hostages`);
+    this.people = [...this.hostiles, ...this.hostages];
+    this.bf = { fleet: this.fleet, site, scene, player: new Vector3(), alert: false, located: false, taken: new Set(), fire: (m, d) => this.incoming(m, d), dust: (x, z, s) => fx.kick(x, z, s, 0, 0, 0.3, 1.6) };
+    this.restart(false);
+  }
+
+  get alive() { return this.hostiles.reduce((n, h) => n + (h.alive ? 1 : 0), 0); }
+
+  /** Starts over: from the beginning, or already on the crest with the convoy coming into view. */
+  restart(onCrest: boolean) {
+    this.cine.cancel(); this.ui.cinema(false); this.audio.setNear(false); this.fx.glare = 1;
+    this.fx.reset(); this.bullets = []; this.later = []; this.bf.taken.clear(); this.said.clear();
+    this.mission = new Mission(); this.halt = new Halt(); this.hostageLost = null; this.veil = 0;
+    this.stats = { time: 0, shots: 0, hits: 0, heads: 0, longest: 0, saved: 0 };
+    this.stoppedAt = Infinity; this.clock = 0; this.endT = -1; this.ended = false; this.threat.focus = 0.03; this.rolling = this.watching = false;
+    this.fleet.reset(onCrest ? SIGHT_X + 4 : undefined);
+    this.bf.alert = this.bf.located = false;
+    const begin = this.world.site?.map.start ?? [4, 24]; this.player.reset(onCrest ? FIRST : new Vector3(begin[0], 0, begin[1]), onCrest); this.bf.player.copy(this.player.pos);
+    this.people.forEach((h) => { h.reset(this.bf); if (h.mark) h.mark.visible = true; });
+    this.post.damage.value = 0; this.post.fade.value = 1;
+    this.ui.reset(); this.tally();
+    if (!onCrest) { this.say('open1', 1.2); this.say('open2', 5); this.say('open3', 9.2); this.ui.objective(this.brief.goals.ridge!); }
+  }
+  private tally() { this.ui.counter(this.alive, this.hostages.filter((h) => h.alive).length); }
+
+  private after(t: number, run: () => void) { this.later.push({ t, run }); }
+  private say(id: LineId, delay = 0) { if (this.said.has(id)) return; this.said.add(id); this.after(delay, () => { this.audio.radio(); this.ui.say(id); }); }
+
+  private enter(act: Act) {
+    if (act === 'convoy') {
+      this.say('sight1', 0.2); this.ui.objective(this.brief.goals.convoy!);
+      if (!this.halt.ordered && !this.stats.shots) this.say('sight2', 3.6);
+    }
+    if (act === 'rescue') {
+      this.later = this.later.filter((l) => l.t <= 0);
+      this.say('stopped', 0.6); this.say('green', 4); this.say('shield', 11); this.ui.objective(this.brief.goals.rescue!);
+      this.after(17, () => this.fleet.cars.some((_, i) => this.warnFuel(i)));
+    }
+  }
+  /** Oda speaks up once if a truck that can still blow up has a hostage beside it. */
+  private warnFuel(i: number) { const c = this.fleet.v[i].truck.position, near = this.mission.act === 'rescue' && !this.fleet.cars[i].wrecked && this.hostages.some((h) => h.alive && Math.hypot(h.pos.x - c.x, h.pos.z - c.z) < 5.1); if (near) this.say('fuel'); return near; }
+
+  private pan(x: number, z: number) { const dx = x - this.player.pos.x, dz = z - this.player.pos.z, a = Math.atan2(-dx, -dz) - this.player.yaw; return clamp(-Math.sin(a), -0.9, 0.9); }
+  private heard(p: Vector3, power: number) { const d = p.distanceTo(this.player.pos); this.audio.explosion(d, this.pan(p.x, p.z), power); this.after(d / 343, () => (this.player.shake = Math.max(this.player.shake, clamp(power * (d < 100 ? 0.9 : 0.42))))); }
+
+  private truckBlown(i: number, x: number, y: number, z: number, power: number) {
+    this.heard(_a.set(x, y, z), power * 1.2);
+    for (const h of this.people) if (h.alive && h.truck === i && h.aboard) this.kill(h, true, false);
+    this.blastPeople(x, z, 6.5 * Math.cbrt(power));
+    this.hostiles.forEach((h) => h.alive && Math.abs(h.pos.x - x) < 12 && !h.aboard && h.scatter(this.bf));
+    this.fleet.cars.forEach((c, k) => { if (k !== i && Math.abs(c.x - x) < 6.6 * power && !c.wrecked) this.after(R(0.5, 1.1), () => this.fleet.hit(k, { t: 0, zone: 'tank' })); });
+  }
+  private blastPeople(x: number, z: number, r: number) {
+    for (const h of this.people) {
+      if (!h.alive || h.aboard || (h.hostage && this.mission.over)) continue;
+      const d = Math.hypot(h.pos.x - x, h.pos.z - z), f = 1 - d / r;
+      if (f > 0 && h.damage(blastDamage(d, r, h.hostage))) { const k = (3 + 5 * f) / Math.max(d, 0.5); this.kill(h, true, false, { v: new Vector3((h.pos.x - x) * k, 1.8 + 2.6 * f, (h.pos.z - z) * k), limp: 0.7 }); }
+      h.shotNear(x, z);
+    }
+  }
+
+  private kill(h: Hostile, blown: boolean, head: boolean, shove: Shove | null = null) {
+    const drove = h.driver && h.aboard;
+    h.die(this.scene, this.bf, blown, shove);
+    if (h.hostage) { h.mark!.visible = false; if (!this.mission.over) this.hostageLost ??= blown ? 'blast' : 'hostage'; this.tally(); return; }
+    this.struck.push({ h, shove });
+    if (drove) this.fleet.cars[h.truck].driverDead = true;
+    if (head) this.stats.heads++;
+    this.tally(); if (this.alive === 3) this.say('three', 1.2);
+  }
+
+  private reload() { this.player.reload(); this.audio.reload(HANDLING.reload); }
+  /** Starts a new magazine as soon as the old one is empty, and fires a shot that was asked for a moment too early. */
+  private handle() {
+    const p = this.player; if (p.dead || this.mission.over || !p.scoped) this.queued = false; if (p.dead || this.mission.over) return;
+    if (p.mag <= 0 && p.bolt <= 0 && p.reloading <= 0) this.reload();
+    if (this.queued && p.canFire) this.fire();
+  }
+
+  /** Fires along the sight line. */
+  fire(): boolean {
+    const p = this.player;
+    // A click just before the rifle is ready still counts.
+    if (!p.canFire) { if (p.scoped && Math.max(p.bolt, p.reloading) <= EARLY) this.queued = true; return false; }
+    this.queued = false;
+    const { yaw, pitch } = p.aim, e = pitch + ZERO, eye = p.eye(new Vector3());
+    const dir = new Vector3(-Math.sin(yaw) * Math.cos(e), Math.sin(e), -Math.cos(yaw) * Math.cos(e));
+    eye.y -= SIGHT_HEIGHT;
+    this.bullets.push({ s: { pos: { x: eye.x, y: eye.y, z: eye.z }, vel: { x: dir.x * MUZZLE_SPEED, y: dir.y * MUZZLE_SPEED, z: dir.z * MUZZLE_SPEED }, t: 0 }, from: eye.clone(), energy: 1, age: 0, seen: new Set(), spent: false, trail: 0 });
+    p.fired(); this.stats.shots++; this.threat.shotFired(); this.audio.rifle(); this.audio.bolt(HANDLING.bolt);
+    this.fx.muzzle(_a.copy(eye).addScaledVector(dir, 1.6), dir, true); for (let i = 0; i < 5; i++) this.fx.kick(p.pos.x + dir.x * (1.5 + i * 0.3), p.pos.z + dir.z * (1.5 + i * 0.3), 0.3, R(-2, 2), dir.z * 2, 0.35, 2);
+    return true;
+  }
+
+  private stepBullet(b: Bullet, dt: number): boolean {
+    const p = _a.copy(b.s.pos as Vector3).clone();
+    stepShot(b.s, dt, CALM); b.age += dt;
+    const q = new Vector3(b.s.pos.x, b.s.pos.y, b.s.pos.z);
+    if (b.age > 3 || q.z < -2400) return false;
+    if (Math.hypot(q.x - b.from.x, q.z - b.from.z) < 70) return true;
+    if ((b.trail += p.distanceTo(q)) > 16) { b.trail = 0; this.fx.wake(q.x, q.y, q.z); }
+    const dir = _d.copy(q).sub(p).normalize().clone(), at = (t: number) => new Vector3().lerpVectors(p, q, t), dist = (v: Vector3) => v.distanceTo(b.from);
+    interface H { t: number; go: () => void }
+    const hits: H[] = [];
+    // Everything the segment touches, nearest first; the bullet loses energy to each.
+    if (q.z < -540 && p.z > -680) {
+      for (const h of this.people) {
+        if (!h.alive || b.seen.has(h) || !bulletHurts(h.hostage, b.spent) || (h.hostage && this.mission.over)) continue;
+        const r = h.test(p, q); if (!r) continue;
+        hits.push({ t: r.t, go: () => {
+          if (!bulletHurts(h.hostage, b.spent)) return;
+          b.seen.add(h); const v = at(r.t), d = DAMAGE[r.zone] * b.energy, shove = { v: dir.clone().multiplyScalar(r.zone === 'limb' ? 1.6 : 2.2), at: v, limp: r.zone === 'head' ? 1 : 0.4 };
+          this.fx.impact(v, 'cloth', dir, h.hostage ? 1 : 0.45); this.audio.impact(dist(v), 'cloth');
+          if (h.hostage) { b.energy = 0; this.hostageLost ??= 'hostage'; if (h.damage(d)) this.kill(h, false, false, shove); return; }
+          b.spent = true; b.energy -= 0.55; this.stats.hits++;
+          const size = r.zone === 'head' ? 1.25 : r.zone === 'torso' ? 1 : 0.6; h.wound(v, dir, 0.1 * AMOUNT * size); this.fx.blood.strike(v, dir, size);
+          const dead = h.damage(d); this.ui.hit(dead); this.fx.blood.bleed(h, dead, size); this.audio.confirm();
+          if (dead) { this.stats.longest = Math.max(this.stats.longest, dist(v)); this.kill(h, false, r.zone === 'head', shove); }
+        } });
+      }
+      this.fleet.v.forEach((v, i) => { for (const z of this.fleet.test(i, p, q)) {
+        const key = v.truck.uuid + z.zone + (z.wheel ?? ''); if ([...b.seen].some((o: any) => o.key === key)) continue;
+        hits.push({ t: z.t, go: () => {
+          b.seen.add({ key }); const w = at(z.t);
+          this.fx.impact(w, 'metal', dir); if (z.zone !== 'glass' && z.zone !== 'tyre') this.fx.holes.add(v.truck.chassis, v.truck.skins, w, dir); this.audio.impact(dist(w), 'metal'); this.scare(w);
+          if (b.energy > 0.3 && !this.fleet.cars[i].wrecked && z.zone !== 'body' && z.zone !== 'glass') { this.stats.hits++; this.fleet.hit(i, z); this.ui.hit(false); if (z.zone === 'tank' || z.zone === 'cargo') this.warnFuel(i); }
+          b.energy -= { engine: 1, tyre: 0.3, glass: 0.08, drum: 1, tank: 0.6, cargo: 0.7, body: 0.45 }[z.zone];
+        } });
+      } });
+      const site = this.world.site, wall = site?.strike(p, q);
+      if (wall) hits.push({ t: wall.t, go: () => {
+        b.energy = 0; const w = at(wall.t), hard = wall.block.hard; this.fx.impact(w, hard, dir); this.audio.impact(dist(w), hard); this.scare(w);
+        if (hard === 'metal') this.fx.holes.mark(this.world.root, w, new Vector3(wall.n.x, wall.n.y, wall.n.z));
+      } });
+      const rz = roadZ(RUIN_X) - 15, t = site ? -1 : segBox(p, q, [RUIN_X - 13, -5, rz - 4.8], [RUIN_X + 8, heightAt(RUIN_X, rz) + 2.6, rz + 5]); if (t >= 0) hits.push({ t, go: () => { b.energy = 0; this.fx.impact(at(t), 'rock', dir); } });
+    }
+    hits.sort((x, y) => x.t - y.t);
+    for (const h of hits) { if (b.energy <= 0.02) break; h.go(); }
+    if (b.energy <= 0.02) return false;
+    if (q.y < heightAt(q.x, q.z)) {
+      let lo = 0, hi = 1; for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2, v = at(m); if (v.y < heightAt(v.x, v.z)) hi = m; else lo = m; }
+      const v = at(hi), kind = this.world.site?.hard(v.x, v.z) ?? 'sand'; this.fx.impact(v, kind, dir, 1.25); this.audio.impact(dist(v), kind, 0); this.scare(v);
+      return false;
+    }
+    return true;
+  }
+
+  private scare(p: Vector3) { for (const h of this.hostages) h.shotNear(p.x, p.z); }
+
+  /** A terrorist has fired toward Wren: outcome is decided by the threat model, then shown. */
+  private incoming(muzzle: Vector3, dir: Vector3) {
+    if (this.mission.over || this.player.dead) return;
+    const p = this.player, d = muzzle.distanceTo(p.pos);
+    this.fx.muzzle(muzzle, dir);
+    const hit = Math.random() < this.threat.hitChance(p.prone, p.speed), spread = lerp(16, 2.4, Math.sqrt(this.threat.focus)), a = R(0, 6.283), r = hit ? 0.2 : R(0.9, 1) * R(1, spread);
+    const to = new Vector3(p.pos.x + Math.cos(a) * r, 0, p.pos.z + Math.sin(a) * r); to.y = heightAt(to.x, to.z) + (hit ? 0.5 : 0.05);
+    if (Math.random() < 0.3) this.fx.tracer(muzzle, to);
+    this.after(d / 760, () => {
+      this.audio.incoming(r, d, this.pan(to.x, to.z));
+      if (hit) this.wound(RESCUE.damage); else this.fx.impact(to, this.world.site?.hard(to.x, to.z) ?? 'sand', dir, 0.8);
+    });
+  }
+  wound(d: number) {
+    if (d <= 0 || this.mission.over) return;
+    this.audio.hurt(); this.post.damage.value = Math.min(1, (this.post.damage.value as number) + 0.55);
+    if (this.player.hurt(d)) this.audio.thud();
+  }
+  action(a: string, down: boolean) {
+    const p = this.player;
+    // Letting go of the scope still counts during the kill camera; nothing else does.
+    if (this.cine.active && a !== 'scope') { if (a === 'fire' && down) this.cine.skip(); return; }
+    if (this.mission.over || p.dead) return;
+    if (a === 'fire' && down) this.fire();
+    if (a === 'reload' && down && p.reloading <= 0 && p.mag < MAG) this.reload();
+    if (a === 'prone' && down) { p.prone = !p.prone; if (p.prone) this.audio.thud(); }
+    if (a === 'scope') { if (down) { this.scopeAt = this.clock; this.wasScope = p.wantScope; p.wantScope = true; } else if (this.wasScope || this.clock - this.scopeAt > 0.3) p.wantScope = false; }
+  }
+  private scopeAt = 0; private wasScope = false;
+
+  update(dt: number, input: Input | null, cam: PerspectiveCamera, pixelScale: number) {
+    this.clock += dt; this.struck.length = 0;
+    const due = this.later.filter((l) => (l.t -= dt) <= 0); if (due.length) { this.later = this.later.filter((l) => l.t > 0); due.forEach((l) => l.run()); }
+    const p = this.player, m = this.mission;
+    p.update(dt, input); this.handle();
+    this.bf.player.copy(p.pos); this.bf.player.y += p.prone ? 0.3 : 1;
+    // Trucks wait out of sight until Wren is close to the crest.
+    this.rolling = this.clock > 0.1 && (this.rolling || p.prone || this.clock > 16 || p.pos.z < 2 || this.stats.shots > 0);
+    // Without trucks, the mission is on as soon as Wren looks over the edge, and the first shot is the alarm.
+    const site = this.world.site; if (site && !this.watching) this.watching = this.stats.shots > 0 || (p.pos.z < -2 && (p.prone || p.scoped));
+    const inSight = site ? this.watching : this.fleet.lead < SIGHT_X;
+    if (!m.over) this.halt.update(dt, this.stats.shots, inSight);
+    this.fleet.update(this.rolling ? dt : 0, this.halt.ordered, cam, pixelScale);
+    const stopped = site ? this.halt.ordered : allStopped(this.fleet.cars); if (stopped && this.stoppedAt === Infinity) this.stoppedAt = this.clock;
+    const found = this.clock - this.stoppedAt > SEARCH_TIME;
+    if (found && !this.bf.located) this.say('found', 0.5);
+    this.bf.alert = this.halt.ordered; this.bf.located = found && !m.over && !p.dead;
+    this.threat.update(dt, this.bf.located ? m.act : 'convoy', p.speed);
+    const n = Math.max(1, Math.round(dt * 240)); this.bullets = this.bullets.filter((b) => { for (let i = 0; i < n; i++) if (!this.stepBullet(b, dt / n)) return false; return true; });
+    for (const h of this.people) h.update(dt, this.bf, cam, pixelScale);
+
+    if (!m.over) {
+      let closing = false;
+      for (const e of m.update(dt, { alive: this.alive, convoyInSight: inSight || stopped, stopped, truckEscaped: escaped(this.fleet.cars, STOP_LINE_X), playerDead: p.dead, hostageLost: this.hostageLost })) {
+        if (e.type === 'act') { this.enter(e.act); continue; }
+        this.endT = 0; this.stats.time = m.time; this.stats.saved = this.hostages.filter((h) => h.alive).length; this.ui.objective('');
+        if (e.type === 'lost') { this.say(e.reason, 1.2); continue; }
+        closing = true; this.later = [];
+        this.after(1, () => this.hostages.forEach((h) => h.release())); this.after(1.4, () => this.ui.banner(this.brief.finish)); this.say('end', 3.4);
+      }
+      if (!site && m.act === 'convoy' && !this.halt.ordered && this.fleet.lead < -30) this.say('nearRuin');
+      this.stats.time = m.time;
+      if (closing && this.struck.length) this.rollCine();
+    } else {
+      this.endT += dt;
+      if (this.hostageLost && m.act === 'lost') this.veil = clamp((this.endT - 0.7) / 1.8);
+      if (!this.ended && this.endT > (m.act === 'won' ? 7.5 : 4.5)) { this.ended = true; this.onEnd(m.act === 'won', m.reason, this.stats); }
+    }
+
+    this.post.damage.value = Math.max(clamp((45 - p.health) / 60) * 0.7, (this.post.damage.value as number) - dt * 0.8);
+    if (!p.scoped && p.fly <= 0) this.post.fade.value = Math.max(0, (this.post.fade.value as number) - dt * 0.9);
+    this.audio.setBreath(p.strain + (p.scoped ? 0.15 : 0), p.holding, this.clock); this.audio.setWind(p.scoped ? 0.09 : 0.14 + p.speed * 0.008);
+    const lead = this.fleet.cars.filter((c) => c.speed > 0.5); this.audio.setEngines(lead.length ? 0.02 + 0.012 * lead.length : 0, clamp((lead[0]?.speed ?? 0) / 8));
+    this.ui.weapon(p.mag, p.reloading > 0, p.scoped ? p.breath : null);
+  }
+  private rolling = false; private watching = false;
+
+  /** Starts the kill camera on the kill that won the mission: a falling body if there is one, else a man in his seat, else the burning truck. */
+  private rollCine() {
+    const seen = this.struck.filter((s) => s.h.shown), hit = seen.find((s) => s.h.falling) ?? seen[0], blast = !!hit && !hit.shove?.at, truck = (hit ?? this.struck[0]).h.truck, focus = new Vector3();
+    let view: View;
+    const stage = (land: Vector3, marks: Stage['marks'], facing: number | null, near: number, far: number, heights: number[]) => pickView({
+      focus, land, marks, facing, near, far, heights, boxes: [...this.fleet.hulls(focus.x, focus.z, 16), ...(this.world.site?.near(focus.x, focus.z, 10) ?? [])], balls: this.world.blockers.filter((b) => Math.hypot(b.x - focus.x, b.z - focus.z) < 16),
+      people: this.people.filter((h) => h.shown && h !== hit?.h).map((h) => h.chest(new Vector3())).filter((p) => p.distanceTo(focus) < 14),
+      fires: this.fleet.v.filter((_, i) => this.fleet.cars[i].wrecked).map((v) => v.truck.position.clone().setY(v.truck.position.y + 1)).filter((p) => p.distanceTo(focus) > 1.5), sun: this.sun.light.position, ground: heightAt,
+    });
+    if (hit?.h.falling) {
+      hit.h.chest(focus); const [now, half, down] = hit.h.foresee([0, 0.45, 1.3]);
+      view = stage(down.hips.clone().lerp(down.head, 0.4), [[0, now.head, 5], [0, focus.clone(), 5], [0, now.hips, 2], [1, half.head, 3], [1, half.hips, 2], [1, down.head, 5], [1, down.hips, 5]], hit.h.yaw, ...((blast ? [10, 5.5] : [2.6, 3.7]) as [number, number]), [0.6, 1.15, 1.8, 2.5]);
+    } else if (hit) {
+      hit.h.chest(focus); const t = this.fleet.v[truck].truck.chassis, [x, , z] = hit.h.seat, s = Math.sign(z) || 1; t.updateWorldMatrix(true, false);
+      view = { from: t.localToWorld(new Vector3(x + 0.25, 1.5, s * 2.1)), to: t.localToWorld(new Vector3(x, 1.55, s * 2.6)) };
+    } else {
+      focus.copy(this.fleet.v[truck].truck.position); focus.y += 1.3; view = stage(focus.clone(), [[0, focus.clone().setY(focus.y + 1.5), 5]], null, 9.5, 12.5, [1, 1.7, 2.6]);
+    }
+    const h = hit?.h, t = this.fleet.v[truck]?.truck.position ?? focus, rides = !h || !h.falling || h.isGunner;
+    this.cine.start({ view, length: 4, blast: !h || (h.falling && blast), star: h ?? null, ride: rides && this.fleet.cars[truck]?.speed > 0.5, follow: (o) => (h ? (h.falling ? h.middle(o) : h.head(o)) : o.copy(t).setY(t.y + 1.3)) });
+    this.fx.glare = 0.12; this.ui.cinema(true); this.audio.setNear(true); this.audio.slowmo(); this.audio.setBreath(0, true, 0);
+  }
+  /** One real-time step of the kill camera, in place of `update`. Returns how far the effects should advance. */
+  updateCine(dt: number, input: Input | null, cam: PerspectiveCamera, pixelScale: number): number {
+    input?.take();
+    const c = this.cine, s = c.step(dt);
+    this.fleet.show(s, c.sim, cam, pixelScale);
+    for (const h of this.people) { const d = h.shown ? h.worldPos(_a).distanceTo(cam.position) : 99; h.show(s, c.sim, h === c.star || d < 3.2 ? 0 : d < 40 ? 1 : 2); }
+    if (c.track(dt, heightAt)) { this.audio.thud(); const p = this.struck.find((k) => k.h.falling)?.h.middle(_a); if (p) this.fx.kick(p.x, p.z, 0.5, 0, 0, 0.3, 2); }
+    c.camera(cam, this.post);
+    if (!c.active) {
+      this.fleet.unshow(); for (const h of this.people) h.unshow();
+      c.cancel(); this.fx.glare = 1; this.ui.cinema(false); this.audio.setNear(false);
+      // Back to the player's own view at once: the next mission step reads the camera.
+      this.player.camera(cam, 0, this.post); this.post.fade.value = 1;
+    }
+    return s;
+  }
+}

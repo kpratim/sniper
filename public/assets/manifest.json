@@ -1,0 +1,686 @@
+{
+ "models": {
+  "shrub_03": {
+   "parts": [
+    {
+     "name": "shrub_03_a",
+     "size": [
+      0.201,
+      0.403,
+      0.151
+     ],
+     "tris": [
+      2385,
+      900
+     ]
+    },
+    {
+     "name": "shrub_03_b",
+     "size": [
+      0.184,
+      0.353,
+      0.123
+     ],
+     "tris": [
+      2134,
+      899
+     ]
+    },
+    {
+     "name": "shrub_03_c",
+     "size": [
+      0.096,
+      0.304,
+      0.113
+     ],
+     "tris": [
+      1790,
+      900
+     ]
+    },
+    {
+     "name": "shrub_03_d",
+     "size": [
+      0.113,
+      0.256,
+      0.089
+     ],
+     "tris": [
+      1978,
+      900
+     ]
+    }
+   ],
+   "textures": [
+    "shrub_03"
+   ]
+  },
+  "namaqualand_cliff_02": {
+   "parts": [
+    {
+     "name": "drone_rock_02",
+     "size": [
+      20.228,
+      7.184,
+      6.593
+     ],
+     "tris": [
+      21999,
+      5000,
+      1100
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_cliff_02"
+   ]
+  },
+  "namaqualand_boulder_03": {
+   "parts": [
+    {
+     "name": "boulder_03",
+     "size": [
+      2.407,
+      1.473,
+      3.065
+     ],
+     "tris": [
+      12000,
+      2600,
+      600
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_boulder_03"
+   ]
+  },
+  "boulder_01": {
+   "parts": [
+    {
+     "name": "boulder_01",
+     "size": [
+      1.272,
+      1.004,
+      1.83
+     ],
+     "tris": [
+      8783,
+      1956,
+      358
+     ]
+    }
+   ],
+   "textures": [
+    "boulder_01"
+   ]
+  },
+  "namaqualand_boulder_02": {
+   "parts": [
+    {
+     "name": "boulder_02",
+     "size": [
+      2.532,
+      0.883,
+      1.234
+     ],
+     "tris": [
+      9000,
+      2197,
+      500
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_boulder_02"
+   ]
+  },
+  "namaqualand_boulder_05": {
+   "parts": [
+    {
+     "name": "namaqualand_boulder_05",
+     "size": [
+      1.364,
+      0.538,
+      0.748
+     ],
+     "tris": [
+      8000,
+      2000,
+      450
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_boulder_05"
+   ]
+  },
+  "namaqualand_boulders_01": {
+   "parts": [
+    {
+     "name": "namaqualand_rocks_01_a",
+     "size": [
+      0.363,
+      0.252,
+      0.551
+     ],
+     "tris": [
+      2600,
+      600,
+      160
+     ]
+    },
+    {
+     "name": "namaqualand_rocks_01_b",
+     "size": [
+      0.339,
+      0.209,
+      0.587
+     ],
+     "tris": [
+      2600,
+      600,
+      160
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_boulders_01"
+   ]
+  },
+  "didelta_spinosa": {
+   "parts": [
+    {
+     "name": "didelta_spinosa_medium",
+     "size": [
+      1.274,
+      1.301,
+      1.572
+     ],
+     "tris": [
+      8913,
+      2323
+     ]
+    },
+    {
+     "name": "didelta_spinosa_small",
+     "size": [
+      0.819,
+      0.935,
+      1.057
+     ],
+     "tris": [
+      8988,
+      2458
+     ]
+    }
+   ],
+   "textures": [
+    "didelta_spinosa"
+   ]
+  },
+  "shrub_02": {
+   "parts": [
+    {
+     "name": "shrub_02_a",
+     "size": [
+      1.312,
+      1.689,
+      1.641
+     ],
+     "tris": [
+      7000,
+      2000
+     ]
+    },
+    {
+     "name": "shrub_02_b",
+     "size": [
+      1.11,
+      1.506,
+      1.28
+     ],
+     "tris": [
+      5242,
+      2000
+     ]
+    },
+    {
+     "name": "shrub_02_c",
+     "size": [
+      1.767,
+      1.315,
+      2.285
+     ],
+     "tris": [
+      7000,
+      1999
+     ]
+    },
+    {
+     "name": "shrub_02_d",
+     "size": [
+      1.08,
+      1.229,
+      1.098
+     ],
+     "tris": [
+      5188,
+      1999
+     ]
+    }
+   ],
+   "textures": [
+    "shrub_02"
+   ]
+  },
+  "shrub_04": {
+   "parts": [
+    {
+     "name": "shrub_04",
+     "size": [
+      0.584,
+      0.219,
+      0.146
+     ],
+     "tris": [
+      7982,
+      2066
+     ]
+    }
+   ],
+   "textures": [
+    "shrub_04"
+   ]
+  },
+  "grass_medium_01": {
+   "parts": [
+    {
+     "name": "grass_medium_01_large_b",
+     "size": [
+      0.284,
+      0.169,
+      0.276
+     ],
+     "tris": [
+      1400,
+      500
+     ]
+    },
+    {
+     "name": "grass_medium_01_mid_b",
+     "size": [
+      0.188,
+      0.178,
+      0.201
+     ],
+     "tris": [
+      1257,
+      500
+     ]
+    },
+    {
+     "name": "grass_medium_01_tall_b",
+     "size": [
+      0.15,
+      0.286,
+      0.135
+     ],
+     "tris": [
+      310,
+      310
+     ]
+    },
+    {
+     "name": "grass_medium_01_tall_a",
+     "size": [
+      0.161,
+      0.323,
+      0.159
+     ],
+     "tris": [
+      290,
+      290
+     ]
+    },
+    {
+     "name": "grass_medium_01_tall_c",
+     "size": [
+      0.153,
+      0.236,
+      0.128
+     ],
+     "tris": [
+      340,
+      340
+     ]
+    },
+    {
+     "name": "grass_medium_01_mid_c",
+     "size": [
+      0.192,
+      0.145,
+      0.203
+     ],
+     "tris": [
+      1400,
+      500
+     ]
+    },
+    {
+     "name": "grass_medium_01_mid_a",
+     "size": [
+      0.216,
+      0.218,
+      0.221
+     ],
+     "tris": [
+      1400,
+      500
+     ]
+    },
+    {
+     "name": "grass_medium_01_large_a",
+     "size": [
+      0.317,
+      0.147,
+      0.327
+     ],
+     "tris": [
+      1400,
+      500
+     ]
+    },
+    {
+     "name": "grass_medium_01_large_c",
+     "size": [
+      0.279,
+      0.142,
+      0.255
+     ],
+     "tris": [
+      1400,
+      500
+     ]
+    }
+   ],
+   "textures": [
+    "grass_medium_01"
+   ]
+  },
+  "namaqualand_rocks_01": {
+   "parts": [
+    {
+     "name": "namaqualand_rocks_02_a",
+     "size": [
+      0.227,
+      0.152,
+      0.217
+     ],
+     "tris": [
+      500,
+      140
+     ]
+    },
+    {
+     "name": "namaqualand_rocks_02_b",
+     "size": [
+      0.22,
+      0.083,
+      0.163
+     ],
+     "tris": [
+      500,
+      140
+     ]
+    },
+    {
+     "name": "namaqualand_rocks_02_c",
+     "size": [
+      0.215,
+      0.085,
+      0.168
+     ],
+     "tris": [
+      500,
+      140
+     ]
+    },
+    {
+     "name": "namaqualand_rocks_02_d",
+     "size": [
+      0.2,
+      0.124,
+      0.157
+     ],
+     "tris": [
+      500,
+      140
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_rocks_01"
+   ]
+  },
+  "namaqualand_stones_01": {
+   "parts": [
+    {
+     "name": "namaqualand_stones_01_a",
+     "size": [
+      0.076,
+      0.038,
+      0.063
+     ],
+     "tris": [
+      260,
+      80
+     ]
+    },
+    {
+     "name": "namaqualand_stones_01_b",
+     "size": [
+      0.151,
+      0.084,
+      0.081
+     ],
+     "tris": [
+      260,
+      80
+     ]
+    },
+    {
+     "name": "namaqualand_stones_01_c",
+     "size": [
+      0.104,
+      0.057,
+      0.098
+     ],
+     "tris": [
+      260,
+      80
+     ]
+    },
+    {
+     "name": "namaqualand_stones_01_d",
+     "size": [
+      0.115,
+      0.037,
+      0.082
+     ],
+     "tris": [
+      260,
+      80
+     ]
+    },
+    {
+     "name": "namaqualand_stones_01_e",
+     "size": [
+      0.111,
+      0.077,
+      0.112
+     ],
+     "tris": [
+      260,
+      80
+     ]
+    }
+   ],
+   "textures": [
+    "namaqualand_stones_01"
+   ]
+  }
+ },
+ "textures": {
+  "clay_plaster": [
+   0.1712,
+   0.1012,
+   0.0412
+  ],
+  "shrub_03": [
+   0.1867,
+   0.1647,
+   0.0475
+  ],
+  "namaqualand_cliff_02": [
+   0.1381,
+   0.0942,
+   0.065
+  ],
+  "namaqualand_boulder_03": [
+   0.173,
+   0.0998,
+   0.0465
+  ],
+  "gravelly_sand": [
+   0.299,
+   0.1647,
+   0.0752
+  ],
+  "sand_01": [
+   0.3901,
+   0.3131,
+   0.1643
+  ],
+  "sandy_gravel": [
+   0.4309,
+   0.3755,
+   0.3117
+  ],
+  "boulder_01": [
+   0.1774,
+   0.1165,
+   0.0734
+  ],
+  "namaqualand_boulder_02": [
+   0.1563,
+   0.0893,
+   0.0454
+  ],
+  "namaqualand_boulder_05": [
+   0.3909,
+   0.2747,
+   0.1588
+  ],
+  "namaqualand_boulders_01": [
+   0.2788,
+   0.1755,
+   0.0934
+  ],
+  "didelta_spinosa": [
+   0.262,
+   0.257,
+   0.1335
+  ],
+  "mud_cracked_dry_03": [
+   0.6436,
+   0.4123,
+   0.2305
+  ],
+  "gravel_road": [
+   0.1957,
+   0.0978,
+   0.0477
+  ],
+  "shrub_02": [
+   0.1192,
+   0.0911,
+   0.046
+  ],
+  "shrub_04": [
+   0.1408,
+   0.1126,
+   0.058
+  ],
+  "grass_medium_01": [
+   0.0162,
+   0.0161,
+   0.0044
+  ],
+  "namaqualand_rocks_01": [
+   0.3904,
+   0.2428,
+   0.1632
+  ],
+  "namaqualand_stones_01": [
+   0.2681,
+   0.1912,
+   0.1286
+  ],
+  "wood_planks": [
+   0.1951,
+   0.0988,
+   0.038
+  ],
+  "concrete_wall_007": [
+   0.2621,
+   0.2286,
+   0.158
+  ],
+  "corrugated_iron_02": [
+   0.0984,
+   0.0967,
+   0.0809
+  ],
+  "hangar_concrete_floor": [
+   0.03,
+   0.0258,
+   0.0224
+  ],
+  "asphalt_02": [
+   0.1112,
+   0.1095,
+   0.0969
+  ],
+  "bitumen": [
+   0.0396,
+   0.0337,
+   0.0309
+  ],
+  "denim_fabric_03": [
+   0.0398,
+   0.0975,
+   0.1876
+  ],
+  "hessian_230": [
+   0.2826,
+   0.1996,
+   0.1048
+  ],
+  "metal_plate": [
+   0.0459,
+   0.03,
+   0.0087
+  ],
+  "factory_brick": [
+   0.2557,
+   0.1611,
+   0.0999
+  ],
+  "green_metal_rust": [
+   0.0464,
+   0.0715,
+   0.0302
+  ]
+ }
+}
